@@ -1,0 +1,59 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "slidediff"
+version = "0.1.0"
+description = "Local-first, zero-dependency semantic and visual PowerPoint (.pptx) diff, shareable offline HTML review report, and Git integration CLI."
+readme = "README.md"
+license = {text = "MIT"}
+authors = [
+  {name = "haonan-ai", email = "100451453+haonan-ai@users.noreply.github.com"}
+]
+requires-python = ">=3.10"
+keywords = [
+  "pptx",
+  "powerpoint",
+  "diff",
+  "compare",
+  "slides",
+  "ooxml",
+  "office",
+  "git-diff",
+  "presentation",
+  "review",
+]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Environment :: Console",
+  "Intended Audience :: End Users/Desktop",
+  "Intended Audience :: Developers",
+  "Intended Audience :: Science/Research",
+  "License :: OSI Approved :: MIT License",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
+  "Topic :: Office/Business",
+  "Topic :: Text Processing",
+  "Topic :: Utilities",
+]
+dependencies = []
+
+[project.optional-dependencies]
+visual = ["Pillow>=10.0.0"]
+
+[project.scripts]
+slidediff = "slidediff.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/haonan-ai/slidediff"
+Repository = "https://github.com/haonan-ai/slidediff"
+Issues = "https://github.com/haonan-ai/slidediff/issues"
+
+[tool.setuptools.packages.find]
+where = ["src"]

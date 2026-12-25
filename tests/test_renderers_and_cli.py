@@ -1,0 +1,177 @@
+"""Integration tests for CLI, HTML XSS safety, JSON schema, Git textconv, and visual diff."""
+
+from __future__ import annotations
+
+import io
+import json
+import os
+import subprocess
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+from unittest import mock
+
+from slidediff.cli import main
+from slidediff.demo import DemoSlideSpec, build_pptx, generate_demo_decks
+from slidediff.diff import diff_pptx_files
+from slidediff.git_integration import install_git_driver, render_textconv
+from slidediff.render_html import render_html
+from slidediff.visual import VisualToolchain, attach_visual_diffs, detect_visual_toolchain
+
+
+class TestRenderersAndCli(unittest.TestCase):
+    def test_html_report_is_offline_and_xss_safe(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            payload_title = '<script>alert("xss-title")</script>'
+            payload_body = '"><img src=x onerror=alert("xss-body")>'
+            payload_note = "<svg/onload=alert('xss-note')>"
+            p1 = build_pptx(
+                root / "a.pptx",
+                [DemoSlideSpec(title="Safe", bullets=[(0, "Normal text")], notes=["Note 1"])],
+            )
+            p2 = build_pptx(
+                root / "b.pptx",
+                [
+                    DemoSlideSpec(
+                        title=payload_title,
+                        bullets=[(0, payload_body)],
+                        notes=[payload_note],
+                        comments=[("<b>Eve</b>", "2026-12-25T00:00:00Z", "<script>evil()</script>")],
+                    )
+                ],
+            )
+
+            dd = diff_pptx_files(str(p1), str(p2))
+            html_out = render_html(dd)
+
+            # Must not contain external script/stylesheet links
+            self.assertNotIn("https://", html_out)
+            self.assertNotIn("http://", html_out)
+            # Must strictly escape injected HTML/JS payloads
+            self.assertNotIn('<script>alert("xss-title")</script>', html_out)
+            self.assertNotIn("<script>evil()</script>", html_out)
+            self.assertNotIn('<img src=x onerror=alert("xss-body")>', html_out)
+            self.assertNotIn("<svg/onload=alert('xss-note')>", html_out)
+            self.assertIn("&lt;script&gt;", html_out)
+
+    def test_cli_compare_exit_codes_json_and_html(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            p1, p2 = generate_demo_decks(root / "decks")
+            html_file = root / "out" / "review.html"
+            json_file = root / "out" / "diff.json"
+
+            # Different decks -> exit code 1 with --exit-code
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                rc = main([str(p1), str(p2), "--html", str(html_file), "--json", str(json_file), "--exit-code", "--no-color"])
+            self.assertEqual(rc, 1)
+            self.assertTrue(html_file.exists())
+            self.assertTrue(json_file.exists())
+
+            data = json.loads(json_file.read_text(encoding="utf-8"))
+            self.assertEqual(data["schema_version"], "1.0")
+            self.assertEqual(data["tool"], "slidediff")
+            self.assertEqual(data["summary"]["added"], 1)
+            self.assertEqual(data["summary"]["removed"], 1)
+
+            # Identical decks -> exit code 0 with --exit-code
+            buf2 = io.StringIO()
+            with redirect_stdout(buf2):
+                rc_same = main([str(p1), str(p1), "--exit-code", "--no-color"])
+            self.assertEqual(rc_same, 0)
+            self.assertIn("No differences detected", buf2.getvalue())
+
+    def test_git_integration_end_to_end(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            repo = Path(td) / "repo"
+            repo.mkdir()
+            subprocess.run(["git", "init", "-b", "main"], cwd=repo, check=True, capture_output=True)
+            subprocess.run(["git", "config", "user.name", "Test"], cwd=repo, check=True, capture_output=True)
+            subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=repo, check=True, capture_output=True)
+
+            # Install twice to verify idempotency
+            python_cmd = f"python3 -m slidediff textconv"
+            install_git_driver(repo_dir=repo, command=python_cmd)
+            install_git_driver(repo_dir=repo, command=python_cmd)
+
+            attrs_lines = (repo / ".gitattributes").read_text(encoding="utf-8").splitlines()
+            self.assertEqual(attrs_lines.count("*.pptx diff=pptx"), 1)
+
+            # Commit v1, overwrite with v2, verify real `git diff` renders semantic slide text
+            p1, p2 = generate_demo_decks(Path(td) / "samples")
+            deck = repo / "quarterly.pptx"
+            deck.write_bytes(p1.read_bytes())
+            subprocess.run(["git", "add", ".gitattributes", "quarterly.pptx"], cwd=repo, check=True, capture_output=True)
+            subprocess.run(["git", "commit", "-m", "v1"], cwd=repo, check=True, capture_output=True)
+
+            deck.write_bytes(p2.read_bytes())
+            src_dir = str(Path(__file__).resolve().parents[1] / "src")
+            env = {**os.environ, "PYTHONPATH": src_dir}
+            diff_proc = subprocess.run(["git", "diff", "quarterly.pptx"], cwd=repo, env=env, capture_output=True, text=True, check=True)
+            self.assertIn("Key Performance Indicators", diff_proc.stdout)
+            self.assertIn("16.9", diff_proc.stdout)
+            self.assertIn("Security & Compliance Milestones", diff_proc.stdout)
+
+            # Direct textconv call
+            tc = render_textconv(p1)
+            self.assertIn("=== Slide 1:", tc)
+            self.assertIn("[Chart:", tc)
+
+    def test_visual_diff_graceful_fallback_when_missing_toolchain(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            p1, p2 = generate_demo_decks(Path(td))
+            dd = diff_pptx_files(str(p1), str(p2))
+            missing_tc = VisualToolchain(soffice=None, pdftoppm=None, has_pillow=False)
+            with mock.patch("slidediff.visual.detect_visual_toolchain", return_value=missing_tc):
+                attach_visual_diffs(dd, require=False)
+                self.assertFalse(dd.visual_enabled)
+                self.assertTrue(dd.visual_warnings)
+                with self.assertRaises(RuntimeError):
+                    attach_visual_diffs(dd, require=True)
+
+    def test_visual_diff_real_hidden_slide_alignment(self) -> None:
+        """End-to-end visual diff test verifying hidden slides do not shift PDF page indices."""
+        tc = detect_visual_toolchain()
+        if not tc.ready:
+            self.skipTest("Optional visual toolchain (LibreOffice + pdftoppm + Pillow) not installed")
+
+        with tempfile.TemporaryDirectory() as td:
+            p1, p2 = generate_demo_decks(Path(td))
+            dd = diff_pptx_files(str(p1), str(p2))
+            attach_visual_diffs(dd, dpi=96, require=True)
+
+            self.assertTrue(dd.visual_enabled)
+            self.assertEqual(dd.visual_warnings, [])
+
+            # Slide 6 in v2 (moved from Slide 4 in v1) comes AFTER hidden Slide 5 in v2.
+            # Its visual diff ratio must be small (< 5%), proving 1:1 hidden-slide alignment!
+            roadmap = [s for s in dd.slides if "Roadmap" in s.new_title][0]
+            self.assertIsNotNone(roadmap.visual)
+            self.assertTrue(roadmap.visual.available)
+            self.assertLess(roadmap.visual.diff_ratio, 0.05)
+            self.assertGreater(roadmap.visual.diff_ratio, 0.0)
+
+    def test_cli_json_stdout_and_error_exit_code(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            p1, p2 = generate_demo_decks(Path(td))
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                rc = main([str(p1), str(p2), "--json", "-"])
+            self.assertEqual(rc, 0)
+            parsed = json.loads(buf.getvalue())
+            self.assertEqual(parsed["summary"]["old_slide_count"], 6)
+
+            # Invalid threshold returns exit code 2
+            rc_err = main([str(p1), str(p2), "--threshold", "1.5"])
+            self.assertEqual(rc_err, 2)
+
+            # Missing file returns exit code 2
+            rc_missing = main([str(Path(td) / "nope.pptx"), str(p2)])
+            self.assertEqual(rc_missing, 2)
+
+
+if __name__ == "__main__":
+    unittest.main()
