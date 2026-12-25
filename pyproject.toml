@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "slidediff"
-version = "0.1.1"
+version = "0.1.2"
 description = "Local-first, zero-dependency semantic and visual PowerPoint (.pptx) diff, shareable offline HTML review report, and Git integration CLI."
 readme = "README.md"
 license = {text = "MIT"}

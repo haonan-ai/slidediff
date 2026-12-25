@@ -2,13 +2,14 @@
 
 **Local-first, zero-dependency semantic & visual PowerPoint (`.pptx`) diff, offline interactive HTML review report, and native Git diff CLI.**
 
-[English](README.md) | [简体中文](README_ZH.md) | [Zero-Upload Browser App](https://haonan-ai.github.io/slidediff/) · [Releases (.pyz)](https://github.com/haonan-ai/slidediff/releases) · [Discussions](https://github.com/haonan-ai/slidediff/discussions)
+[English](https://github.com/haonan-ai/slidediff/blob/main/README.md) | [简体中文](https://github.com/haonan-ai/slidediff/blob/main/README_ZH.md) | [Zero-Upload Browser App](https://haonan-ai.github.io/slidediff/) · [PyPI](https://pypi.org/project/slidediff/) · [Releases (.pyz)](https://github.com/haonan-ai/slidediff/releases) · [Discussions](https://github.com/haonan-ai/slidediff/discussions)
 
+[![PyPI](https://img.shields.io/pypi/v/slidediff.svg)](https://pypi.org/project/slidediff/)
 [![CI](https://github.com/haonan-ai/slidediff/actions/workflows/ci.yml/badge.svg)](https://github.com/haonan-ai/slidediff/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/haonan-ai/slidediff)](https://github.com/haonan-ai/slidediff/releases)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB.svg)](pyproject.toml)
-[![Zero Core Dependencies](https://img.shields.io/badge/Core%20Dependencies-0%20(stdlib%20only)-10B981.svg)](pyproject.toml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://github.com/haonan-ai/slidediff/blob/main/LICENSE)
+[![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB.svg)](https://pypi.org/project/slidediff/)
+[![Zero Core Dependencies](https://img.shields.io/badge/Core%20Dependencies-0%20(stdlib%20only)-10B981.svg)](https://pypi.org/project/slidediff/)
 
 ---
 
@@ -27,7 +28,7 @@ When confidential decks (`Board_Deck_v2_final_edits.pptx`) cannot be uploaded to
 - **Progressive visual pixel diff (`--visual`)**: automatically uses LibreOffice headless + Poppler `pdftoppm` + Pillow when installed to embed **Side-by-Side**, **Crimson Diff Highlight**, and **Interactive Before/After Slider** views — including automatic 1:1 page synchronization for hidden slides!
 - **Native Git integration (`git diff`)**: run `slidediff git-install` once and inspect `.pptx` changes directly inside `git diff` and `git log -p`.
 
-![slidediff offline interactive HTML review report preview](assets/html-report-preview.png)
+![slidediff offline interactive HTML review report preview](https://raw.githubusercontent.com/haonan-ai/slidediff/main/assets/html-report-preview.png)
 
 ---
 
@@ -38,15 +39,16 @@ When confidential decks (`Board_Deck_v2_final_edits.pptx`) cannot be uploaded to
 ### 1. Install CLI (or run without installing)
 
 ```bash
-# Option A: Standalone zero-dependency executable (47 KB, requires only Python 3.10+)
+# Option A: Run instantly via uvx or install from PyPI (zero core dependencies)
+uvx slidediff demo --html demo_report.html
+pip install slidediff          # or: pipx install slidediff
+
+# Option B: Include Pillow for optional --visual pixel-diff rendering
+pip install "slidediff[visual]"
+
+# Option C: Standalone single-file executable (50 KB, requires only Python 3.10+)
 curl -fsSLO https://github.com/haonan-ai/slidediff/releases/latest/download/slidediff.pyz
 python3 slidediff.pyz demo --html demo_report.html
-
-# Option B: Install directly from GitHub (core semantic diff, zero dependencies)
-pip install "git+https://github.com/haonan-ai/slidediff.git"
-
-# Option C: Include Pillow for optional --visual pixel-diff rendering
-pip install "slidediff[visual] @ git+https://github.com/haonan-ai/slidediff.git"
 ```
 
 ### 2. Compare two `.pptx` decks
@@ -165,7 +167,7 @@ PYTHONPATH=src python3 -W error -m unittest discover -s tests -v
 python3 scripts/build_zipapp.py
 ```
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) and [CHANGELOG.md](CHANGELOG.md).
+See [CONTRIBUTING.md](https://github.com/haonan-ai/slidediff/blob/main/CONTRIBUTING.md) and [CHANGELOG.md](https://github.com/haonan-ai/slidediff/blob/main/CHANGELOG.md).
 
 ## License
 

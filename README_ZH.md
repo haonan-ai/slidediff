@@ -4,6 +4,7 @@
 
 [English](README.md) | [简体中文](README_ZH.md) | [零安装纯本地网页版](https://haonan-ai.github.io/slidediff/) · [下载单文件 .pyz](https://github.com/haonan-ai/slidediff/releases) · [社区讨论区](https://github.com/haonan-ai/slidediff/discussions)
 
+[![PyPI](https://img.shields.io/pypi/v/slidediff.svg)](https://pypi.org/project/slidediff/)
 [![CI](https://github.com/haonan-ai/slidediff/actions/workflows/ci.yml/badge.svg)](https://github.com/haonan-ai/slidediff/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/haonan-ai/slidediff)](https://github.com/haonan-ai/slidediff/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
@@ -38,15 +39,16 @@
 ### 1. 安装 CLI（或零安装体验）
 
 ```bash
-# 方式 A：下载单文件可执行包（仅 47 KB，零依赖，仅需 Python 3.10+）
+# 方式 A：通过 PyPI / uvx 一行命令运行或安装（核心零第三方依赖）
+uvx slidediff demo --html demo_report.html
+pip install slidediff          # 或：pipx install slidediff
+
+# 方式 B：安装含 Pillow 的视觉 Diff 可选扩展
+pip install "slidediff[visual]"
+
+# 方式 C：下载单文件可执行包（仅 50 KB，零依赖，仅需 Python 3.10+）
 curl -fsSLO https://github.com/haonan-ai/slidediff/releases/latest/download/slidediff.pyz
 python3 slidediff.pyz demo --html demo_report.html
-
-# 方式 B：直接从 GitHub 安装（核心语义对比零第三方依赖）
-pip install "git+https://github.com/haonan-ai/slidediff.git"
-
-# 方式 C：安装含 Pillow 的视觉 Diff 可选扩展
-pip install "slidediff[visual] @ git+https://github.com/haonan-ai/slidediff.git"
 ```
 
 ### 2. 对比两份 `.pptx` 演示文稿

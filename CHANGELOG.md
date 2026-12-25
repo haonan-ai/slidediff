@@ -2,6 +2,11 @@
 
 All notable changes to `slidediff` are documented in this file.
 
+## [0.1.2] - 2026-12-25
+
+### Added
+- **Official PyPI publication (`pip install slidediff` / `uvx slidediff`)**: Published via GitHub Actions OIDC Trusted Publishing with PyPI-ready absolute documentation asset URLs.
+
 ## [0.1.1] - 2026-12-25
 
 ### Added
