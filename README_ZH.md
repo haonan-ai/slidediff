@@ -2,8 +2,10 @@
 
 **100% 本地离线、核心零依赖的 PowerPoint（`.pptx`）语义 + 视觉差异比对、单文件交互式 HTML 审阅报告与原生 Git Diff 工具。**
 
-[English](README.md) | [简体中文](README_ZH.md)
+[English](README.md) | [简体中文](README_ZH.md) | [零安装纯本地网页版](https://haonan-ai.github.io/slidediff/) · [下载单文件 .pyz](https://github.com/haonan-ai/slidediff/releases) · [社区讨论区](https://github.com/haonan-ai/slidediff/discussions)
 
+[![CI](https://github.com/haonan-ai/slidediff/actions/workflows/ci.yml/badge.svg)](https://github.com/haonan-ai/slidediff/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/haonan-ai/slidediff)](https://github.com/haonan-ai/slidediff/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB.svg)](pyproject.toml)
 [![核心零依赖](https://img.shields.io/badge/Core%20Dependencies-0%20(仅标准库)-10B981.svg)](pyproject.toml)
@@ -20,7 +22,7 @@
 
 - **核心零第三方依赖**：纯 Python 3.10+ 标准库直接解析 ISO/IEC 29500 OOXML（`.pptx`），无需安装 PowerPoint 或 LibreOffice 即可完成全要素语义 Diff。
 - **重排感知对齐（匈牙利最优匹配 + LIS 移动检测）**：开头插入封面页不会导致后续 20 页全部错位标红，精准区分 `ADDED`、`REMOVED`、`MODIFIED`、`MOVED` 与 `MOVED + MODIFIED`。
-- **全要素深度提取与中英日韩（CJK）词/字级 Diff**：覆盖**标题、正文与超链接、嵌套组合图形、SmartArt、表格逐格变化（含行列增删）、嵌入式图表底层数值（自动算 Δ 与涨幅百分比）、演讲者备注、传统/现代批注、图片/媒体 SHA-256 替换检测、隐藏页状态及文档元数据**。
+- **全要素深度提取与中英日韩（CJK）词/字级 Diff**：覆盖**标题、正文与超链接、PowerPoint 原生数学公式（`<a14:m>`/`<m:oMath>`）、嵌套组合图形、SmartArt、表格逐格变化（含行列增删）、常规图表与 Office 365 扩展图表（瀑布图/漏斗图/树状图，自动算 Δ 与涨幅百分比）、演讲者备注、传统/现代批注、图片/媒体 SHA-256 替换检测、隐藏页状态及文档元数据**，并基于视觉阅读坐标消除纯图层上下移动误报。
 - **可离线分享的单文件交互式 HTML 审阅报告（`--html`）**：零外部 CDN 链接、严格防 XSS 转义，支持暗黑模式、侧边栏多维筛选、全文搜索、本地审阅勾选（`localStorage`）以及一键复制 Markdown 变更摘要。
 - **渐进增强视觉像素 Diff（`--visual`）**：若本机安装 LibreOffice + `pdftoppm` + Pillow，自动渲染每页并在 HTML 报告中提供**并排视图、绯红像素差异高亮、交互式前后拖拽对比滑块**（内置隐藏页 1:1 页码防错位机制）。
 - **原生 Git 集成**：执行一次 `slidediff git-install`，即可直接用 `git diff` 和 `git log -p` 清晰查看 `.pptx` 历史改动。
@@ -31,7 +33,9 @@
 
 ## 快速开始（≤ 3 步）
 
-### 1. 安装（或零安装体验）
+> **免安装网页版（无需装 Python / 无需开终端）**：直接访问 **[haonan-ai.github.io/slidediff](https://haonan-ai.github.io/slidediff/)** 拖入两份 `.pptx` 即可在浏览器本地（WebAssembly + `CSP connect-src 'none'` 断网级锁死，0 字节上传）完成对比与报告下载。
+
+### 1. 安装 CLI（或零安装体验）
 
 ```bash
 # 方式 A：下载单文件可执行包（仅 47 KB，零依赖，仅需 Python 3.10+）

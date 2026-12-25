@@ -162,13 +162,13 @@ def main(argv: list[str] | None = None) -> int:
     if hasattr(sys.stdout, "reconfigure"):
         try:
             sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-        except Exception:
-            pass
+        except (OSError, ValueError, AttributeError):
+            sys.stdout = sys.stdout
     if hasattr(sys.stderr, "reconfigure"):
         try:
             sys.stderr.reconfigure(encoding="utf-8", errors="replace")
-        except Exception:
-            pass
+        except (OSError, ValueError, AttributeError):
+            sys.stderr = sys.stderr
 
     raw_args = list(sys.argv[1:] if argv is None else argv)
 

@@ -306,6 +306,7 @@ class DiffSummary:
     notes_changed_slides: int = 0
     tables_changed_slides: int = 0
     charts_changed_slides: int = 0
+    data_changed_slides: int = 0
     comments_changed_slides: int = 0
     media_changed_slides: int = 0
     visual_changed_slides: int = 0

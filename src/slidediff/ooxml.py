@@ -23,6 +23,19 @@ from slidediff.models import (
 )
 
 OLE2_MAGIC = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
+MAX_XML_PART_BYTES = 64 * 1024 * 1024
+
+CHART_EX_LAYOUT_LABELS = {
+    "waterfall": "Waterfall Chart",
+    "funnel": "Funnel Chart",
+    "treemap": "Treemap Chart",
+    "sunburst": "Sunburst Chart",
+    "boxWhisker": "Box & Whisker Chart",
+    "histogram": "Histogram Chart",
+    "paretoLine": "Pareto Chart",
+    "regionMap": "Map Chart",
+    "clusteredColumn": "Clustered Column Chart",
+}
 
 CHART_TYPE_TAGS = {
     "barChart": "Bar Chart",
@@ -102,8 +115,7 @@ def _iter_descendants_resolved(elem: ET.Element, target_local: str) -> list[ET.E
         if _local(node.tag) == target_local:
             matches.append(node)
         children = _iter_children_resolved(node)
-        for c in reversed(children):
-            stack.append(c)
+        stack.extend(reversed(children))
     return matches
 
 
@@ -127,9 +139,14 @@ def _rels_path_for(part_path: str) -> str:
 
 def _read_xml(zf: zipfile.ZipFile, part_path: str) -> ET.Element | None:
     try:
-        raw = zf.read(part_path)
+        info = zf.getinfo(part_path)
     except KeyError:
         return None
+    if info.file_size > MAX_XML_PART_BYTES:
+        raise PptxParseError(
+            f"XML part '{part_path}' exceeds safety limit ({info.file_size} > {MAX_XML_PART_BYTES} bytes)."
+        )
+    raw = zf.read(part_path)
     try:
         return ET.fromstring(raw)
     except ET.ParseError as exc:
@@ -229,6 +246,46 @@ def _probe_image_dimensions(data: bytes) -> tuple[int, int] | None:
     return None
 
 
+def _extract_omml_text(elem: ET.Element) -> str:
+    """Recursively render Office Math Markup Language (<m:oMath>) into readable linear math text."""
+    lname = _local(elem.tag)
+    if lname == "t":
+        return elem.text or ""
+    if lname == "sSup":
+        e_node = _find_first(elem, "e")
+        sup_node = _find_first(elem, "sup")
+        base = _extract_omml_text(e_node) if e_node is not None else ""
+        sup = _extract_omml_text(sup_node) if sup_node is not None else ""
+        return f"{base}^{sup}" if len(sup) <= 1 else f"{base}^{{{sup}}}"
+    if lname == "sSub":
+        e_node = _find_first(elem, "e")
+        sub_node = _find_first(elem, "sub")
+        base = _extract_omml_text(e_node) if e_node is not None else ""
+        sub = _extract_omml_text(sub_node) if sub_node is not None else ""
+        return f"{base}_{sub}" if len(sub) <= 1 else f"{base}_{{{sub}}}"
+    if lname == "sSubSup":
+        e_node = _find_first(elem, "e")
+        sub_node = _find_first(elem, "sub")
+        sup_node = _find_first(elem, "sup")
+        base = _extract_omml_text(e_node) if e_node is not None else ""
+        sub = _extract_omml_text(sub_node) if sub_node is not None else ""
+        sup = _extract_omml_text(sup_node) if sup_node is not None else ""
+        return f"{base}_{{{sub}}}^{{{sup}}}"
+    if lname == "f":
+        num_node = _find_first(elem, "num")
+        den_node = _find_first(elem, "den")
+        num = _extract_omml_text(num_node) if num_node is not None else ""
+        den = _extract_omml_text(den_node) if den_node is not None else ""
+        return f"({num})/({den})"
+    if lname == "rad":
+        deg_node = _find_first(elem, "deg")
+        e_node = _find_first(elem, "e")
+        deg = _extract_omml_text(deg_node).strip() if deg_node is not None else ""
+        radicand = _extract_omml_text(e_node) if e_node is not None else ""
+        return f"root({deg}, {radicand})" if deg else f"sqrt({radicand})"
+    return "".join(_extract_omml_text(c) for c in _iter_children_resolved(elem))
+
+
 def _extract_paragraphs(
     tx_body: ET.Element,
     rels: dict[str, tuple[str, str, str]],
@@ -262,6 +319,10 @@ def _extract_paragraphs(
                 t_elem = _find_first(pchild, "t")
                 if t_elem is not None and t_elem.text:
                     parts.append(t_elem.text)
+            elif lname in ("m", "oMathPara", "oMath"):
+                math_txt = _extract_omml_text(pchild).strip()
+                if math_txt:
+                    parts.append(math_txt)
             elif lname == "br":
                 parts.append("\n")
         text = "".join(parts).replace("\r\n", "\n").replace("\r", "\n").strip()
@@ -304,7 +365,12 @@ def _extract_table(tbl_elem: ET.Element, name: str, rels: dict[str, tuple[str, s
             tx = _find_first(tc, "txBody")
             if tx is not None:
                 paras = _extract_paragraphs(tx, rels)
-                cell_text = "\n".join(p.text for p in paras if p.text).strip()
+                cell_lines: list[str] = []
+                for p in paras:
+                    if p.text or p.links:
+                        link_suffix = f" ({', '.join(p.links)})" if p.links else ""
+                        cell_lines.append(f"{p.text}{link_suffix}".strip())
+                cell_text = "\n".join(line for line in cell_lines if line).strip()
             else:
                 cell_text = ""
             row_cells.append(cell_text)
@@ -338,10 +404,110 @@ def _extract_text_from_pt_list(elem: ET.Element) -> list[str]:
     return [val for _, val in indexed]
 
 
+def _extract_chart_ex_pts(dim_elem: ET.Element) -> list[str]:
+    """Extract ordered points from Office 2016+ chartEx <cx:strDim> or <cx:numDim>."""
+    indexed: list[tuple[int, str]] = []
+    for pt in _iter_descendants_resolved(dim_elem, "pt"):
+        idx_raw = _attr_local(pt, "idx", "0")
+        try:
+            idx = int(idx_raw)
+        except ValueError:
+            idx = len(indexed)
+        v = _find_first(pt, "v")
+        val = (v.text if v is not None and v.text else (pt.text or "")).strip()
+        indexed.append((idx, val))
+    if not indexed:
+        return []
+    indexed.sort(key=lambda item: item[0])
+    max_idx = indexed[-1][0]
+    if max_idx < 10000:
+        out = [""] * (max_idx + 1)
+        for idx, val in indexed:
+            if 0 <= idx < len(out):
+                out[idx] = val
+        return out
+    return [val for _, val in indexed]
+
+
+def _extract_chart_ex(root: ET.Element, chart_path: str) -> ChartData | None:
+    """Parse Office 2016/365 extended charts (<cx:chartSpace>: Waterfall, Funnel, Treemap, etc.)."""
+    chart_elem = _find_first(root, "chart")
+    if chart_elem is None:
+        return None
+
+    # Parse <cx:chartData><cx:data id="...">
+    data_by_id: dict[str, tuple[list[str], list[str]]] = {}
+    chart_data_elem = _find_first(root, "chartData")
+    if chart_data_elem is not None:
+        for data_node in _iter_children_resolved(chart_data_elem):
+            if _local(data_node.tag) != "data":
+                continue
+            did = _attr_local(data_node, "id", "")
+            cats: list[str] = []
+            vals: list[str] = []
+            for dim in _iter_children_resolved(data_node):
+                dl = _local(dim.tag)
+                if dl == "strDim" and not cats:
+                    cats = _extract_chart_ex_pts(dim)
+                elif dl == "numDim" and not vals:
+                    vals = _extract_chart_ex_pts(dim)
+            data_by_id[did] = (cats, vals)
+
+    title_parts: list[str] = []
+    title_elem = _find_first(chart_elem, "title")
+    if title_elem is not None:
+        for tag_name in ("t", "v"):
+            for node in _iter_descendants_resolved(title_elem, tag_name):
+                if node.text:
+                    title_parts.append(node.text)
+            if title_parts:
+                break
+    chart_title = "".join(title_parts).strip()
+
+    chart_types: list[str] = []
+    series_list: list[ChartSeries] = []
+    for ser in _iter_descendants_resolved(chart_elem, "series"):
+        layout_id = _attr_local(ser, "layoutId", "")
+        label = CHART_EX_LAYOUT_LABELS.get(layout_id, layout_id or "Extended Chart")
+        if label not in chart_types:
+            chart_types.append(label)
+
+        ser_name = ""
+        tx = _find_first(ser, "tx")
+        if tx is not None:
+            for tag_name in ("v", "t"):
+                nodes = _iter_descendants_resolved(tx, tag_name)
+                if nodes:
+                    ser_name = " ".join((n.text or "").strip() for n in nodes if n.text).strip()
+                    if ser_name:
+                        break
+        if not ser_name:
+            ser_name = f"Series {len(series_list) + 1}"
+
+        data_id_node = _find_first(ser, "dataId")
+        did = _attr_local(data_id_node, "val", "0") if data_id_node is not None else "0"
+        cats, vals = data_by_id.get(did, ([], []))
+        if not cats and vals:
+            cats = [f"#{i + 1}" for i in range(len(vals))]
+        series_list.append(ChartSeries(name=ser_name, categories=list(cats), values=list(vals)))
+
+    chart_type_str = " + ".join(chart_types) if chart_types else "Extended Chart"
+    return ChartData(
+        part_path=chart_path,
+        title=chart_title or posixpath.basename(chart_path),
+        chart_type=chart_type_str,
+        series=series_list,
+    )
+
+
 def _extract_chart(zf: zipfile.ZipFile, chart_path: str) -> ChartData | None:
     root = _read_xml(zf, chart_path)
     if root is None:
         return None
+    if _local(root.tag) == "chartSpace" and "chartex" in root.tag.lower():
+        return _extract_chart_ex(root, chart_path)
+    if _find_first(root, "chartData") is not None:
+        return _extract_chart_ex(root, chart_path)
     chart_elem = _find_first(root, "chart")
     if chart_elem is None:
         return None
@@ -552,11 +718,18 @@ def _walk_shape_tree(
         elif lname == "sp":
             nv = _find_first(child, "nvSpPr")
             shape_name = ""
+            shape_link = ""
             role = "shape"
             if nv is not None:
                 c_nv = _find_first(nv, "cNvPr")
                 if c_nv is not None:
                     shape_name = _attr_local(c_nv, "name", "")
+                    hlink = _find_first(c_nv, "hlinkClick")
+                    if hlink is not None:
+                        rid = _attr_local(hlink, "id")
+                        if rid and rid in rels:
+                            _, target, _ = rels[rid]
+                            shape_link = target
                 nv_pr = _find_first(nv, "nvPr")
                 if nv_pr is not None:
                     ph = _find_first(nv_pr, "ph")
@@ -576,6 +749,8 @@ def _walk_shape_tree(
             tx = _find_first(child, "txBody")
             if tx is not None:
                 paras = _extract_paragraphs(tx, rels)
+                if shape_link and paras and shape_link not in paras[0].links:
+                    paras[0].links.append(shape_link)
                 if paras:
                     text_blocks.append(
                         TextBlock(
@@ -709,6 +884,20 @@ def parse_pptx(path: str | Path) -> PresentationData:
                 if sp_tree is not None:
                     _walk_shape_tree(sp_tree, slide_rels, text_blocks, tables, chart_rids, smartart_rids)
 
+            # Stabilize shape order by semantic role + visual reading coordinates (bbox)
+            # so pure Z-order changes ("Bring to Front" / "Send to Back") do not trigger false diffs.
+            role_order = {"title": 0, "subtitle": 1, "body": 2, "shape": 2}
+            indexed_blocks = list(enumerate(text_blocks))
+            indexed_blocks.sort(
+                key=lambda item: (
+                    role_order.get(item[1].role, 3),
+                    (item[1].bbox[1] // 180000) if item[1].bbox is not None else 999999,
+                    item[1].bbox[0] if item[1].bbox is not None else 999999999,
+                    item[0],
+                )
+            )
+            text_blocks = [blk for _, blk in indexed_blocks]
+
             # Resolve title (prefer title/ctrTitle placeholder, fallback to first text line)
             title = ""
             for blk in text_blocks:
@@ -731,7 +920,7 @@ def parse_pptx(path: str | Path) -> PresentationData:
                     if mode.lower() != "external" and target not in chart_paths:
                         chart_paths.append(target)
             for rtype, target, mode in slide_rels.values():
-                if mode.lower() != "external" and rtype == "chart" and target not in chart_paths:
+                if mode.lower() != "external" and rtype in ("chart", "chartEx") and target not in chart_paths:
                     chart_paths.append(target)
             charts: list[ChartData] = []
             for cp in chart_paths:
@@ -772,18 +961,27 @@ def parse_pptx(path: str | Path) -> PresentationData:
                         continue
                     seen_media.add(target)
                     try:
-                        blob = zf.read(target)
+                        info = zf.getinfo(target)
+                        with zf.open(info, "r") as mfh:
+                            h = hashlib.sha256()
+                            head = mfh.read(65536)
+                            h.update(head)
+                            while True:
+                                chunk = mfh.read(65536)
+                                if not chunk:
+                                    break
+                                h.update(chunk)
                     except KeyError:
                         continue
-                    digest = hashlib.sha256(blob).hexdigest()
-                    dims = _probe_image_dimensions(blob) if rtype == "image" else None
+                    digest = h.hexdigest()
+                    dims = _probe_image_dimensions(head) if rtype == "image" else None
                     media.append(
                         MediaItem(
                             filename=posixpath.basename(target),
                             part_path=target,
                             kind=rtype,
                             sha256=digest,
-                            size_bytes=len(blob),
+                            size_bytes=info.file_size,
                             width=dims[0] if dims else None,
                             height=dims[1] if dims else None,
                         )

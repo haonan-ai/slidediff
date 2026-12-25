@@ -2,6 +2,22 @@
 
 All notable changes to `slidediff` are documented in this file.
 
+## [0.1.1] - 2026-12-25
+
+### Added
+- **Zero-install 100% local browser WebAssembly app (`web/index.html` + GitHub Pages)**: Drag-and-drop two `.pptx` decks in any browser with zero network uploads (enforced via browser `Content-Security-Policy: connect-src 'none'` once the local Python WebAssembly runtime loads).
+- **Native PowerPoint math equation extraction (`<a14:m>` / `<m:oMath>`)**: Parses Office Math Markup Language equations (superscripts, subscripts, fractions, radicals, inline formulas) so formula edits in academic and engineering slides are caught cleanly.
+- **Office 2016/365 Extended Charts (`chartEx`) support**: Parses `ppt/charts/chartEx*.xml` (`Waterfall`, `Funnel`, `Treemap`, `Sunburst`, `Histogram`, `Box & Whisker`, `Pareto`).
+- **Automated release & CI lint workflows**: Added `.github/workflows/release.yml` (`.pyz`, wheel, sdist, `SHA256SUMS.txt`, optional OIDC PyPI publishing) and `ruff` static checking in CI.
+
+### Fixed & Optimized
+- **Inline `<script>` XSS / breakout hardening**: Escaped `<`, `>`, `&`, and line separators in `MD_SUMMARY` JSON serialization inside `render_html.py`, preventing premature `</script>` termination on malicious slide titles.
+- **90% smaller & 2.3x faster `--visual` HTML reports**: Concurrent LibreOffice + `pdftoppm` rendering via `ThreadPoolExecutor` (`6.20s` → `2.66s` on a 25-slide deck) and skipping redundant 3x Base64 image payloads on unchanged slides (`2.91 MB` → `287 KB`).
+- **Duplicate chart category disambiguation & smart multi-table/chart matching**: Multi-period charts with repeated category labels (e.g., `Q1, Q2, Q1, Q2`) no longer overwrite earlier points, and multi-table/chart slides align by title/header similarity.
+- **Visual reading-order shape sorting (`bbox`)**: Eliminates false-positive diffs when shapes change Z-order (`Bring to Front` / `Send to Back`) without moving or changing text.
+- **HTML report search, filter badges & Before/After slider**: Full-text search now indexes table cells, chart series/values, SmartArt, and media filenames; filter badges accurately count single-slide multi-table/chart changes and added/removed slide categories; Before/After slider uses `ResizeObserver` so switching tabs never leaves a `0px` before pane.
+- **Safe `slidediff git-install --global`**: Preserves and appends to any pre-existing user `core.attributesfile` rather than overwriting it.
+
 ## [0.1.0] - 2026-12-25
 
 ### Added

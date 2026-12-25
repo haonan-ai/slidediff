@@ -23,14 +23,26 @@ from slidediff.visual import VisualToolchain, attach_visual_diffs, detect_visual
 
 class TestRenderersAndCli(unittest.TestCase):
     def test_html_report_is_offline_and_xss_safe(self) -> None:
+        import re
+
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
-            payload_title = '<script>alert("xss-title")</script>'
-            payload_body = '"><img src=x onerror=alert("xss-body")>'
+            payload_title = 'Safe </script><script>alert("xss-title")</script>'
+            payload_body = 'Normal text "><img src=x onerror=alert("xss-body")>'
             payload_note = "<svg/onload=alert('xss-note')>"
+            from slidediff.demo import DemoChartSpec
+
             p1 = build_pptx(
                 root / "a.pptx",
-                [DemoSlideSpec(title="Safe", bullets=[(0, "Normal text")], notes=["Note 1"])],
+                [
+                    DemoSlideSpec(
+                        title="Safe",
+                        bullets=[(0, "Normal text")],
+                        table=[["KPI", "Val"], ["Gross Margin", "78%"]],
+                        chart=DemoChartSpec("Rev", ["Q1"], [("Core", [10.0])]),
+                        notes=["Note 1"],
+                    )
+                ],
             )
             p2 = build_pptx(
                 root / "b.pptx",
@@ -38,9 +50,16 @@ class TestRenderersAndCli(unittest.TestCase):
                     DemoSlideSpec(
                         title=payload_title,
                         bullets=[(0, payload_body)],
+                        table=[["KPI", "Val"], ["Gross Margin", "82%"]],
+                        chart=DemoChartSpec("Rev", ["Q1"], [("Core", [14.0])]),
                         notes=[payload_note],
                         comments=[("<b>Eve</b>", "2026-12-25T00:00:00Z", "<script>evil()</script>")],
-                    )
+                    ),
+                    DemoSlideSpec(
+                        title="Added Slide With Notes",
+                        table=[["ColA", "ColB"], ["UniqueCellToken", "42"]],
+                        notes=["Added slide speaker note"],
+                    ),
                 ],
             )
 
@@ -50,12 +69,24 @@ class TestRenderersAndCli(unittest.TestCase):
             # Must not contain external script/stylesheet links
             self.assertNotIn("https://", html_out)
             self.assertNotIn("http://", html_out)
-            # Must strictly escape injected HTML/JS payloads
+            # Must strictly escape injected HTML/JS payloads, including inline </script> breakout!
+            self.assertNotIn('</script><script>', html_out)
             self.assertNotIn('<script>alert("xss-title")</script>', html_out)
             self.assertNotIn("<script>evil()</script>", html_out)
             self.assertNotIn('<img src=x onerror=alert("xss-body")>', html_out)
             self.assertNotIn("<svg/onload=alert('xss-note')>", html_out)
-            self.assertIn("&lt;script&gt;", html_out)
+            self.assertIn("&lt;/script&gt;&lt;script&gt;", html_out)
+
+            # Inline <script> block must remain completely intact (not prematurely closed!)
+            scripts = re.findall(r"<script>(.*?)</script>", html_out, flags=re.DOTALL)
+            self.assertEqual(len(scripts), 1)
+            self.assertIn("applyFilters();", scripts[0])
+
+            # Table cells & added slide notes must be searchable and accurately counted in filter badges
+            self.assertIn("gross margin", html_out)
+            self.assertIn("uniquecelltoken", html_out)
+            self.assertIn('data-filter="data">Tables/Charts (2)</button>', html_out)
+            self.assertIn('data-filter="notes">Notes (2)</button>', html_out)
 
     def test_cli_compare_exit_codes_json_and_html(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -159,7 +190,7 @@ class TestRenderersAndCli(unittest.TestCase):
 
             # Slide 6 in v2 (moved from Slide 4 in v1) comes AFTER hidden Slide 5 in v2.
             # Its visual diff ratio must be small (< 5%), proving 1:1 hidden-slide alignment!
-            roadmap = [s for s in dd.slides if "Roadmap" in s.new_title][0]
+            roadmap = next(s for s in dd.slides if "Roadmap" in s.new_title)
             self.assertIsNotNone(roadmap.visual)
             self.assertTrue(roadmap.visual.available)
             self.assertLess(roadmap.visual.diff_ratio, 0.05)
@@ -182,6 +213,24 @@ class TestRenderersAndCli(unittest.TestCase):
             # Missing file returns exit code 2
             rc_missing = main([str(Path(td) / "nope.pptx"), str(p2)])
             self.assertEqual(rc_missing, 2)
+
+    def test_web_bundle_builder(self) -> None:
+        import importlib.util
+
+        script_path = Path(__file__).resolve().parents[1] / "scripts" / "build_web.py"
+        spec = importlib.util.spec_from_file_location("build_web", script_path)
+        assert spec and spec.loader
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+
+        with tempfile.TemporaryDirectory() as td:
+            out_web = mod.build_web(Path(td) / "web")
+            self.assertTrue((out_web / "index.html").is_file())
+            self.assertTrue((out_web / "slidediff.pyz").is_file())
+            self.assertTrue((out_web / ".nojekyll").is_file())
+            index_txt = (out_web / "index.html").read_text(encoding="utf-8")
+            self.assertIn("connect-src 'none'", index_txt)
+            self.assertIn("./slidediff.pyz", index_txt)
 
 
 if __name__ == "__main__":

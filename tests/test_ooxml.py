@@ -233,6 +233,113 @@ class TestOoxmlParser(unittest.TestCase):
         gif = b"GIF89a" + (320).to_bytes(2, "little") + (240).to_bytes(2, "little") + b"\x00" * 20
         self.assertEqual(_probe_image_dimensions(gif), (320, 240))
 
+    def test_omml_math_equations_and_chart_ex_waterfall(self) -> None:
+        """Native PowerPoint OMML equations (<a14:m>/<m:oMath>) and Office 2016+ chartEx must parse cleanly."""
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "math_chartex.pptx"
+            with zipfile.ZipFile(p, "w") as zf:
+                zf.writestr(
+                    "ppt/presentation.xml",
+                    """<?xml version="1.0" encoding="UTF-8"?>
+                    <p:presentation xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"
+                                    xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+                      <p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst>
+                    </p:presentation>""",
+                )
+                zf.writestr(
+                    "ppt/_rels/presentation.xml.rels",
+                    """<?xml version="1.0" encoding="UTF-8"?>
+                    <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+                      <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide1.xml"/>
+                    </Relationships>""",
+                )
+                zf.writestr(
+                    "ppt/slides/slide1.xml",
+                    """<?xml version="1.0" encoding="UTF-8"?>
+                    <p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"
+                           xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"
+                           xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+                           xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+                      <p:cSld><p:spTree>
+                        <p:sp>
+                          <p:nvSpPr><p:cNvPr id="2" name="Title"/><p:nvPr><p:ph type="title"/></p:nvPr></p:nvSpPr>
+                          <p:txBody><a:p><a:r><a:t>Physics &amp; Waterfall</a:t></a:r></a:p></p:txBody>
+                        </p:sp>
+                        <p:sp>
+                          <p:nvSpPr><p:cNvPr id="3" name="Formula"/><p:nvPr/></p:nvSpPr>
+                          <p:txBody>
+                            <a:p>
+                              <mc:AlternateContent>
+                                <mc:Choice Requires="a14" xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
+                                  <a14:m>
+                                    <m:oMathPara xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+                                      <m:oMath>
+                                        <m:r><m:t>E=m</m:t></m:r>
+                                        <m:sSup><m:e><m:r><m:t>c</m:t></m:r></m:e><m:sup><m:r><m:t>2</m:t></m:r></m:sup></m:sSup>
+                                      </m:oMath>
+                                    </m:oMathPara>
+                                  </a14:m>
+                                </mc:Choice>
+                                <mc:Fallback><a:r><a:t>[FallbackImage]</a:t></a:r></mc:Fallback>
+                              </mc:AlternateContent>
+                            </a:p>
+                          </p:txBody>
+                        </p:sp>
+                      </p:spTree></p:cSld>
+                    </p:sld>""",
+                )
+                zf.writestr(
+                    "ppt/slides/_rels/slide1.xml.rels",
+                    """<?xml version="1.0" encoding="UTF-8"?>
+                    <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+                      <Relationship Id="rIdCx" Type="http://schemas.microsoft.com/office/2014/relationships/chartEx" Target="../charts/chartEx1.xml"/>
+                    </Relationships>""",
+                )
+                zf.writestr(
+                    "ppt/charts/chartEx1.xml",
+                    """<?xml version="1.0" encoding="UTF-8"?>
+                    <cx:chartSpace xmlns:cx="http://schemas.microsoft.com/office/drawing/2014/chartex">
+                      <cx:chartData>
+                        <cx:data id="0">
+                          <cx:strDim type="cat">
+                            <cx:lvl ptCount="3">
+                              <cx:pt idx="0">Start ARR</cx:pt>
+                              <cx:pt idx="1">Expansion</cx:pt>
+                              <cx:pt idx="2">End ARR</cx:pt>
+                            </cx:lvl>
+                          </cx:strDim>
+                          <cx:numDim type="val">
+                            <cx:lvl ptCount="3">
+                              <cx:pt idx="0">100</cx:pt>
+                              <cx:pt idx="1">25</cx:pt>
+                              <cx:pt idx="2">125</cx:pt>
+                            </cx:lvl>
+                          </cx:numDim>
+                        </cx:data>
+                      </cx:chartData>
+                      <cx:chart>
+                        <cx:title><cx:tx><cx:txData><cx:v>ARR Bridge</cx:v></cx:txData></cx:tx></cx:title>
+                        <cx:plotArea>
+                          <cx:plotAreaRegion>
+                            <cx:series layoutId="waterfall">
+                              <cx:tx><cx:txData><cx:v>FY26 Bridge</cx:v></cx:txData></cx:tx>
+                              <cx:dataId val="0"/>
+                            </cx:series>
+                          </cx:plotAreaRegion>
+                        </cx:plotArea>
+                      </cx:chart>
+                    </cx:chartSpace>""",
+                )
+
+            pres = parse_pptx(p)
+            s = pres.slides[0]
+            self.assertIn("E=mc^2", "\n".join(s.all_paragraphs))
+            self.assertEqual(len(s.charts), 1)
+            self.assertEqual(s.charts[0].title, "ARR Bridge")
+            self.assertEqual(s.charts[0].chart_type, "Waterfall Chart")
+            self.assertEqual(s.charts[0].series[0].categories, ["Start ARR", "Expansion", "End ARR"])
+            self.assertEqual(s.charts[0].series[0].values, ["100", "25", "125"])
+
 
 if __name__ == "__main__":
     unittest.main()

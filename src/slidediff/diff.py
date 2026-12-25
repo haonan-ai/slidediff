@@ -292,33 +292,81 @@ def _diff_single_table(old_tbl: TableData, new_tbl: TableData, opts: DiffOptions
     )
 
 
+def _table_pair_score(old_tbl: TableData, new_tbl: TableData, opts: DiffOptions) -> float:
+    score = 0.0
+    oname = _normalize_text(old_tbl.name, opts)
+    nname = _normalize_text(new_tbl.name, opts)
+    if oname and nname and oname == nname and not oname.startswith("table "):
+        score += 0.6
+    if old_tbl.rows and new_tbl.rows:
+        ohdr = [_normalize_text(c, opts) for c in old_tbl.rows[0] if c.strip()]
+        nhdr = [_normalize_text(c, opts) for c in new_tbl.rows[0] if c.strip()]
+        if ohdr and nhdr:
+            overlap = len(set(ohdr) & set(nhdr)) / max(1, len(set(ohdr) | set(nhdr)))
+            score += 0.6 * overlap
+    return min(1.0, score)
+
+
 def _diff_tables(old_tables: list[TableData], new_tables: list[TableData], opts: DiffOptions) -> list[TableDiff]:
+    if not old_tables and not new_tables:
+        return []
     diffs: list[TableDiff] = []
-    pair_count = min(len(old_tables), len(new_tables))
-    for i in range(pair_count):
-        td = _diff_single_table(old_tables[i], new_tables[i], opts)
+    matched_old: set[int] = set()
+    matched_new: set[int] = set()
+    pairs: list[tuple[int, int]] = []
+
+    if len(old_tables) == 1 and len(new_tables) == 1:
+        pairs.append((0, 0))
+        matched_old.add(0)
+        matched_new.add(0)
+    else:
+        candidates: list[tuple[float, int, int]] = []
+        for i, ot in enumerate(old_tables):
+            for j, nt in enumerate(new_tables):
+                sc = _table_pair_score(ot, nt, opts)
+                if i == j:
+                    sc += 0.05
+                if sc >= 0.35:
+                    candidates.append((sc, -abs(i - j), i * 1000 + j))
+        candidates.sort(reverse=True)
+        for _, _, packed in candidates:
+            i, j = divmod(packed, 1000)
+            if i not in matched_old and j not in matched_new:
+                matched_old.add(i)
+                matched_new.add(j)
+                pairs.append((i, j))
+        # Positional fallback only if both sides had generic headers/names and same count
+        if not pairs and len(old_tables) == len(new_tables):
+            for idx in range(len(old_tables)):
+                matched_old.add(idx)
+                matched_new.add(idx)
+                pairs.append((idx, idx))
+
+    pairs.sort(key=lambda p: p[1])
+    for i, j in pairs:
+        td = _diff_single_table(old_tables[i], new_tables[j], opts)
         if td is not None:
             diffs.append(td)
-    for i in range(pair_count, len(old_tables)):
-        t = old_tables[i]
-        diffs.append(
-            TableDiff(
-                kind="removed",
-                name=t.name,
-                old_shape=(t.num_rows, t.num_cols),
-                rows=[TableRowDiff(kind="removed", old_row_index=r + 1, old_cells=row) for r, row in enumerate(t.rows)],
+    for i, t in enumerate(old_tables):
+        if i not in matched_old:
+            diffs.append(
+                TableDiff(
+                    kind="removed",
+                    name=t.name,
+                    old_shape=(t.num_rows, t.num_cols),
+                    rows=[TableRowDiff(kind="removed", old_row_index=r + 1, old_cells=row) for r, row in enumerate(t.rows)],
+                )
             )
-        )
-    for j in range(pair_count, len(new_tables)):
-        t = new_tables[j]
-        diffs.append(
-            TableDiff(
-                kind="added",
-                name=t.name,
-                new_shape=(t.num_rows, t.num_cols),
-                rows=[TableRowDiff(kind="added", new_row_index=r + 1, new_cells=row) for r, row in enumerate(t.rows)],
+    for j, t in enumerate(new_tables):
+        if j not in matched_new:
+            diffs.append(
+                TableDiff(
+                    kind="added",
+                    name=t.name,
+                    new_shape=(t.num_rows, t.num_cols),
+                    rows=[TableRowDiff(kind="added", new_row_index=r + 1, new_cells=row) for r, row in enumerate(t.rows)],
+                )
             )
-        )
     return diffs
 
 
@@ -330,6 +378,19 @@ def _parse_number(raw: str) -> float | None:
         return float(m.group(1).replace(",", ""))
     except ValueError:
         return None
+
+
+def _disambiguate_categories(cats: list[str], dup_keys: set[str]) -> list[str]:
+    seen: dict[str, int] = {}
+    out: list[str] = []
+    for c in cats:
+        if c in dup_keys:
+            idx = seen.get(c, 0) + 1
+            seen[c] = idx
+            out.append(f"{c} (#{idx})")
+        else:
+            out.append(c)
+    return out
 
 
 def _diff_single_chart(old_ch: ChartData, new_ch: ChartData, opts: DiffOptions) -> ChartDiff | None:
@@ -344,10 +405,17 @@ def _diff_single_chart(old_ch: ChartData, new_ch: ChartData, opts: DiffOptions) 
         old_ser = old_map.get(ser_name)
         if old_ser is None:
             continue
-        old_pairs = dict(zip(old_ser.categories, old_ser.values))
-        new_pairs = dict(zip(new_ser.categories, new_ser.values))
+        dup_keys = {
+            c
+            for c in (set(old_ser.categories) | set(new_ser.categories))
+            if old_ser.categories.count(c) > 1 or new_ser.categories.count(c) > 1
+        }
+        old_cats = _disambiguate_categories(old_ser.categories, dup_keys)
+        new_cats = _disambiguate_categories(new_ser.categories, dup_keys)
+        old_pairs = dict(zip(old_cats, old_ser.values))
+        new_pairs = dict(zip(new_cats, new_ser.values))
         ordered_cats: list[str] = []
-        for c in old_ser.categories + new_ser.categories:
+        for c in old_cats + new_cats:
             if c not in ordered_cats:
                 ordered_cats.append(c)
         for cat in ordered_cats:
@@ -390,18 +458,58 @@ def _diff_single_chart(old_ch: ChartData, new_ch: ChartData, opts: DiffOptions) 
 
 
 def _diff_charts(old_charts: list[ChartData], new_charts: list[ChartData], opts: DiffOptions) -> list[ChartDiff]:
+    if not old_charts and not new_charts:
+        return []
     diffs: list[ChartDiff] = []
-    pair_count = min(len(old_charts), len(new_charts))
-    for i in range(pair_count):
-        cd = _diff_single_chart(old_charts[i], new_charts[i], opts)
+    matched_old: set[int] = set()
+    matched_new: set[int] = set()
+    pairs: list[tuple[int, int]] = []
+
+    if len(old_charts) == 1 and len(new_charts) == 1:
+        pairs.append((0, 0))
+        matched_old.add(0)
+        matched_new.add(0)
+    else:
+        candidates: list[tuple[float, int, int]] = []
+        for i, oc in enumerate(old_charts):
+            for j, nc in enumerate(new_charts):
+                sc = 0.0
+                ot = _normalize_text(oc.title, opts)
+                nt = _normalize_text(nc.title, opts)
+                if ot and nt and ot == nt and not ot.startswith("chart"):
+                    sc += 0.65
+                os_names = {_normalize_text(s.name, opts) for s in oc.series}
+                ns_names = {_normalize_text(s.name, opts) for s in nc.series}
+                if os_names and ns_names:
+                    sc += 0.5 * (len(os_names & ns_names) / max(1, len(os_names | ns_names)))
+                if i == j:
+                    sc += 0.05
+                if sc >= 0.35:
+                    candidates.append((sc, -abs(i - j), i * 1000 + j))
+        candidates.sort(reverse=True)
+        for _, _, packed in candidates:
+            i, j = divmod(packed, 1000)
+            if i not in matched_old and j not in matched_new:
+                matched_old.add(i)
+                matched_new.add(j)
+                pairs.append((i, j))
+        if not pairs and len(old_charts) == len(new_charts):
+            for idx in range(len(old_charts)):
+                matched_old.add(idx)
+                matched_new.add(idx)
+                pairs.append((idx, idx))
+
+    pairs.sort(key=lambda p: p[1])
+    for i, j in pairs:
+        cd = _diff_single_chart(old_charts[i], new_charts[j], opts)
         if cd is not None:
             diffs.append(cd)
-    for i in range(pair_count, len(old_charts)):
-        c = old_charts[i]
-        diffs.append(ChartDiff(kind="removed", title=c.title, old_type=c.chart_type))
-    for j in range(pair_count, len(new_charts)):
-        c = new_charts[j]
-        diffs.append(ChartDiff(kind="added", title=c.title, new_type=c.chart_type))
+    for i, c in enumerate(old_charts):
+        if i not in matched_old:
+            diffs.append(ChartDiff(kind="removed", title=c.title, old_type=c.chart_type))
+    for j, c in enumerate(new_charts):
+        if j not in matched_new:
+            diffs.append(ChartDiff(kind="added", title=c.title, new_type=c.chart_type))
     return diffs
 
 
@@ -509,13 +617,16 @@ def _diff_deck_metadata(old_m: DeckMetadata, new_m: DeckMetadata, opts: DiffOpti
     for label, ov, nv in fields:
         if ov != nv and (ov or nv):
             changes.append(f"{label}: '{ov or '(empty)'}' -> '{nv or '(empty)'}'")
-    if (old_m.slide_width_emu, old_m.slide_height_emu) != (new_m.slide_width_emu, new_m.slide_height_emu):
-        if old_m.slide_width_emu and new_m.slide_width_emu:
-            ow = round(old_m.slide_width_emu / 914400, 2)
-            oh = round((old_m.slide_height_emu or 0) / 914400, 2)
-            nw = round(new_m.slide_width_emu / 914400, 2)
-            nh = round((new_m.slide_height_emu or 0) / 914400, 2)
-            changes.append(f"Slide Size: {ow}x{oh} in -> {nw}x{nh} in")
+    if (
+        (old_m.slide_width_emu, old_m.slide_height_emu) != (new_m.slide_width_emu, new_m.slide_height_emu)
+        and old_m.slide_width_emu
+        and new_m.slide_width_emu
+    ):
+        ow = round(old_m.slide_width_emu / 914400, 2)
+        oh = round((old_m.slide_height_emu or 0) / 914400, 2)
+        nw = round(new_m.slide_width_emu / 914400, 2)
+        nh = round((new_m.slide_height_emu or 0) / 914400, 2)
+        changes.append(f"Slide Size: {ow}x{oh} in -> {nw}x{nh} in")
     return changes
 
 
@@ -554,6 +665,20 @@ def diff_presentations(
         old_slide_count=len(old_pres.slides),
         new_slide_count=len(new_pres.slides),
     )
+
+    def _record_category_counts(sd_item: SlideDiff) -> None:
+        if any(d.kind != "equal" for d in sd_item.notes_diffs):
+            summary.notes_changed_slides += 1
+        if sd_item.table_diffs:
+            summary.tables_changed_slides += 1
+        if sd_item.chart_diffs:
+            summary.charts_changed_slides += 1
+        if sd_item.table_diffs or sd_item.chart_diffs:
+            summary.data_changed_slides += 1
+        if sd_item.comment_changes:
+            summary.comments_changed_slides += 1
+        if sd_item.media_changes:
+            summary.media_changed_slides += 1
 
     for al in alignments:
         if al.old_index is None and al.new_index is not None:
@@ -594,6 +719,7 @@ def diff_presentations(
                 else [MediaChange(kind="added", filename=m.filename, detail=_fmt_media_info(m), new_sha256=m.sha256) for m in ns.media],
             )
             summary.added += 1
+            _record_category_counts(sd)
             slide_diffs.append(sd)
             continue
 
@@ -635,6 +761,7 @@ def diff_presentations(
                 else [MediaChange(kind="removed", filename=m.filename, detail=_fmt_media_info(m), old_sha256=m.sha256) for m in os_slide.media],
             )
             summary.removed += 1
+            _record_category_counts(sd)
             slide_diffs.append(sd)
             continue
 
@@ -665,11 +792,14 @@ def diff_presentations(
             meta_changes.append(
                 "Slide visibility: Visible -> Hidden" if ns_slide.hidden else "Slide visibility: Hidden -> Visible"
             )
-        if not opts.ignore_metadata and os_slide.layout_name != ns_slide.layout_name:
-            if os_slide.layout_name or ns_slide.layout_name:
-                meta_changes.append(
-                    f"Layout: '{os_slide.layout_name or '(none)'}' -> '{ns_slide.layout_name or '(none)'}'"
-                )
+        if (
+            not opts.ignore_metadata
+            and os_slide.layout_name != ns_slide.layout_name
+            and (os_slide.layout_name or ns_slide.layout_name)
+        ):
+            meta_changes.append(
+                f"Layout: '{os_slide.layout_name or '(none)'}' -> '{ns_slide.layout_name or '(none)'}'"
+            )
 
         sd = SlideDiff(
             status="unchanged",
@@ -703,16 +833,7 @@ def diff_presentations(
             sd.status = "unchanged"
             summary.unchanged += 1
 
-        if any(d.kind != "equal" for d in notes_diffs):
-            summary.notes_changed_slides += 1
-        if table_diffs:
-            summary.tables_changed_slides += 1
-        if chart_diffs:
-            summary.charts_changed_slides += 1
-        if comment_changes:
-            summary.comments_changed_slides += 1
-        if media_changes:
-            summary.media_changed_slides += 1
+        _record_category_counts(sd)
 
         slide_diffs.append(sd)
 

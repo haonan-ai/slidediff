@@ -49,25 +49,25 @@ def _slide_body_text(slide: SlideData) -> str:
 def slide_exact_fingerprint(slide: SlideData, *, ignore_notes: bool = False, ignore_media: bool = False) -> str:
     """Deterministic SHA-256 fingerprint for exact slide equality detection."""
     h = hashlib.sha256()
-    h.update(f"title:{slide.title}\n".encode("utf-8"))
-    h.update(f"hidden:{slide.hidden}\n".encode("utf-8"))
+    h.update(f"title:{slide.title}\n".encode())
+    h.update(f"hidden:{slide.hidden}\n".encode())
     for p in slide.all_paragraphs:
-        h.update(f"p:{p}\n".encode("utf-8"))
+        h.update(f"p:{p}\n".encode())
     for sa in slide.smartart_items:
-        h.update(f"sa:{sa}\n".encode("utf-8"))
+        h.update(f"sa:{sa}\n".encode())
     for tbl in slide.tables:
-        h.update(f"tbl:{tbl.name}\n".encode("utf-8"))
+        h.update(f"tbl:{tbl.name}\n".encode())
         for row in tbl.rows:
             h.update(("r:" + "\x1f".join(row) + "\n").encode("utf-8"))
     for ch in slide.charts:
-        h.update(f"ch:{ch.title}|{ch.chart_type}\n".encode("utf-8"))
+        h.update(f"ch:{ch.title}|{ch.chart_type}\n".encode())
         for ser in ch.series:
-            h.update(f"ser:{ser.name}|{'|'.join(ser.categories)}|{'|'.join(ser.values)}\n".encode("utf-8"))
+            h.update(f"ser:{ser.name}|{'|'.join(ser.categories)}|{'|'.join(ser.values)}\n".encode())
     if not ignore_notes:
-        h.update(f"notes:{slide.notes_text}\n".encode("utf-8"))
+        h.update(f"notes:{slide.notes_text}\n".encode())
     if not ignore_media:
         for m in slide.media:
-            h.update(f"m:{m.sha256}\n".encode("utf-8"))
+            h.update(f"m:{m.sha256}\n".encode())
     return h.hexdigest()
 
 

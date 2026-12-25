@@ -2,8 +2,10 @@
 
 **Local-first, zero-dependency semantic & visual PowerPoint (`.pptx`) diff, offline interactive HTML review report, and native Git diff CLI.**
 
-[English](README.md) | [简体中文](README_ZH.md)
+[English](README.md) | [简体中文](README_ZH.md) | [Zero-Upload Browser App](https://haonan-ai.github.io/slidediff/) · [Releases (.pyz)](https://github.com/haonan-ai/slidediff/releases) · [Discussions](https://github.com/haonan-ai/slidediff/discussions)
 
+[![CI](https://github.com/haonan-ai/slidediff/actions/workflows/ci.yml/badge.svg)](https://github.com/haonan-ai/slidediff/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/haonan-ai/slidediff)](https://github.com/haonan-ai/slidediff/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB.svg)](pyproject.toml)
 [![Zero Core Dependencies](https://img.shields.io/badge/Core%20Dependencies-0%20(stdlib%20only)-10B981.svg)](pyproject.toml)
@@ -20,7 +22,7 @@ When confidential decks (`Board_Deck_v2_final_edits.pptx`) cannot be uploaded to
 
 - **Zero external runtime dependencies for semantic diffing**: parses ISO/IEC 29500 OOXML (`.pptx`) directly with Python's standard library — no PowerPoint, no LibreOffice, no cloud API required.
 - **Reorder-aware slide alignment (Hungarian + LIS)**: inserting a cover slide at position 1 won't cascade into false diffs or mark 20 slides as "moved". Only genuinely reordered slides are flagged as `MOVED`.
-- **Deep semantic extraction**: catches edits across **titles, bullets/hyperlinks, nested grouped shapes, SmartArt diagrams, tables (row-aligned & cell-level), embedded chart numeric values (`Δ` & `%`), speaker notes, classic & modern threaded comments, media/image SHA-256 swaps, hidden slide toggles, and deck metadata** — with full CJK (Chinese/Japanese/Korean) inline word/character diffing.
+- **Deep semantic extraction**: catches edits across **titles, bullets/hyperlinks, native PowerPoint math equations (`<a14:m>`/`<m:oMath>`), nested grouped shapes, SmartArt diagrams, tables (row-aligned & cell-level), standard & Office 365 extended charts (`Waterfall`, `Funnel`, `Treemap` with numeric `Δ` & `%`), speaker notes, classic & modern threaded comments, media/image SHA-256 swaps, hidden slide toggles, and deck metadata** — with full CJK (Chinese/Japanese/Korean) inline word/character diffing and spatial reading-order stabilization.
 - **Shareable offline HTML review report (`--html`)**: generates a **single self-contained `.html` file** (zero external CDN links, XSS-safe) with dark mode, sidebar filters, search, reviewer checkboxes, and one-click Markdown changelog export.
 - **Progressive visual pixel diff (`--visual`)**: automatically uses LibreOffice headless + Poppler `pdftoppm` + Pillow when installed to embed **Side-by-Side**, **Crimson Diff Highlight**, and **Interactive Before/After Slider** views — including automatic 1:1 page synchronization for hidden slides!
 - **Native Git integration (`git diff`)**: run `slidediff git-install` once and inspect `.pptx` changes directly inside `git diff` and `git log -p`.
@@ -31,7 +33,9 @@ When confidential decks (`Board_Deck_v2_final_edits.pptx`) cannot be uploaded to
 
 ## QuickStart (≤ 3 Steps)
 
-### 1. Install (or run without installing)
+> **Zero-Install Browser Option (No Python / No Terminal Needed)**: Open **[haonan-ai.github.io/slidediff](https://haonan-ai.github.io/slidediff/)** and drop two `.pptx` files — runs `slidediff` 100% locally in WebAssembly with browser-enforced `CSP connect-src 'none'` (zero bytes uploaded).
+
+### 1. Install CLI (or run without installing)
 
 ```bash
 # Option A: Standalone zero-dependency executable (47 KB, requires only Python 3.10+)

@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>slidediff Web — 100% Local PowerPoint (.pptx) Diff in Your Browser</title>
+<style>
+:root {
+  --bg: #f8fafc; --surface: #ffffff; --surface-2: #f1f5f9; --border: #cbd5e1;
+  --text: #0f172a; --muted: #475569; --accent: #2563eb; --accent-hover: #1d4ed8;
+  --ok-bg: #ecfdf5; --ok-fg: #047857; --ok-bd: #a7f3d0;
+  --err-bg: #fef2f2; --err-fg: #b91c1c; --err-bd: #fecaca;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  line-height: 1.5;
+}
+.hero {
+  background: var(--surface);
+  border-bottom: 1px solid #e2e8f0;
+  padding: 20px 24px;
+}
+.hero-inner {
+  max-width: 1200px;
+  margin: 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+.title-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.title-row h1 { margin: 0; font-size: 20px; letter-spacing: -0.02em; }
+.privacy-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  background: var(--ok-bg);
+  color: var(--ok-fg);
+  border: 1px solid var(--ok-bd);
+}
+.subtitle { margin: 4px 0 0; font-size: 13.5px; color: var(--muted); }
+.links a {
+  color: var(--accent);
+  text-decoration: none;
+  font-size: 13.5px;
+  font-weight: 500;
+  margin-left: 14px;
+}
+.links a:hover { text-decoration: underline; }
+.container { max-width: 1200px; margin: 20px auto 40px; padding: 0 24px; }
+.panel {
+  background: var(--surface);
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  padding: 20px;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
+}
+.drop-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+@media (max-width: 760px) { .drop-grid { grid-template-columns: 1fr; } }
+.dropzone {
+  border: 2px dashed var(--border);
+  border-radius: 12px;
+  padding: 22px 16px;
+  text-align: center;
+  background: var(--bg);
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s;
+}
+.dropzone:hover, .dropzone.dragover {
+  border-color: var(--accent);
+  background: #eff6ff;
+}
+.dropzone.loaded {
+  border-style: solid;
+  border-color: #10b981;
+  background: #f0fdf4;
+}
+.dropzone h3 { margin: 0 0 4px; font-size: 15px; }
+.dropzone p { margin: 0; font-size: 13px; color: var(--muted); word-break: break-all; }
+.dropzone input[type="file"] { display: none; }
+.controls {
+  margin-top: 16px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.opts { display: flex; flex-wrap: wrap; gap: 14px; font-size: 13px; color: var(--muted); }
+.opts label { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; user-select: none; }
+.btns { display: flex; flex-wrap: wrap; gap: 10px; }
+button {
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  padding: 8px 16px;
+  border-radius: 9px;
+  border: 1px solid #cbd5e1;
+  background: var(--surface-2);
+  color: var(--text);
+  cursor: pointer;
+  transition: 0.15s;
+}
+button:hover:not(:disabled) { border-color: var(--accent); }
+button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+button.primary:hover:not(:disabled) { background: var(--accent-hover); }
+button:disabled { opacity: 0.55; cursor: not-allowed; }
+.status-bar {
+  margin-top: 12px;
+  font-size: 13px;
+  color: var(--muted);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.status-bar.error {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--err-bg);
+  color: var(--err-fg);
+  border: 1px solid var(--err-bd);
+}
+.export-bar {
+  margin-top: 16px;
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.export-bar.visible { display: flex; }
+.report-frame {
+  margin-top: 12px;
+  width: 100%;
+  height: 78vh;
+  min-height: 560px;
+  border: 1px solid #cbd5e1;
+  border-radius: 12px;
+  background: #fff;
+  display: none;
+}
+.report-frame.visible { display: block; }
+</style>
+</head>
+<body>
+<header class="hero">
+  <div class="hero-inner">
+    <div>
+      <div class="title-row">
+        <h1>slidediff</h1>
+        <span class="privacy-pill" id="csp-badge">Initializing local WebAssembly engine...</span>
+      </div>
+      <p class="subtitle">Compare two PowerPoint (<code>.pptx</code>) decks 100% locally in your browser — titles, text, tables, embedded chart values, equations, speaker notes, comments &amp; slide moves. Zero bytes uploaded.</p>
+    </div>
+    <div class="links">
+      <a href="https://github.com/haonan-ai/slidediff" target="_blank" rel="noopener">GitHub Repo &amp; CLI</a>
+      <a href="https://github.com/haonan-ai/slidediff/releases" target="_blank" rel="noopener">Download CLI (.pyz)</a>
+    </div>
+  </div>
+</header>
+
+<main class="container">
+  <section class="panel">
+    <div class="drop-grid">
+      <label class="dropzone" id="dz-old">
+        <h3>1. Before Presentation (<code>.pptx</code>)</h3>
+        <p id="lbl-old">Drop original .pptx here or click to browse</p>
+        <input type="file" id="file-old" accept=".pptx"/>
+      </label>
+      <label class="dropzone" id="dz-new">
+        <h3>2. After Presentation (<code>.pptx</code>)</h3>
+        <p id="lbl-new">Drop modified .pptx here or click to browse</p>
+        <input type="file" id="file-new" accept=".pptx"/>
+      </label>
+    </div>
+
+    <div class="controls">
+      <div class="opts">
+        <label><input type="checkbox" id="opt-ignore-notes"/> Ignore speaker notes</label>
+        <label><input type="checkbox" id="opt-ignore-comments"/> Ignore comments</label>
+        <label><input type="checkbox" id="opt-ignore-metadata"/> Ignore metadata</label>
+        <label><input type="checkbox" id="opt-ignore-media"/> Ignore media hashes</label>
+      </div>
+      <div class="btns">
+        <button type="button" id="btn-demo" disabled>Try Built-in Sample Decks</button>
+        <button type="button" class="primary" id="btn-compare" disabled>Compare Locally</button>
+      </div>
+    </div>
+
+    <div class="status-bar" id="status-msg">Loading Python 3 standard-library runtime (Pyodide WebAssembly)...</div>
+  </section>
+
+  <div class="export-bar" id="export-bar">
+    <strong id="result-headline">Comparison Report Ready</strong>
+    <div class="btns">
+      <button type="button" id="btn-dl-html">Download Standalone HTML Report</button>
+      <button type="button" id="btn-dl-json">Download JSON Diff</button>
+    </div>
+  </div>
+  <iframe class="report-frame" id="report-frame" title="slidediff interactive review report" sandbox="allow-scripts"></iframe>
+</main>
+
+<script src="https://cdn.jsdelivr.net/pyodide/v0.27.5/full/pyodide.js"></script>
+<script>
+(function() {
+  let pyodide = null;
+  let oldFile = null;
+  let newFile = null;
+  let latestHtml = "";
+  let latestJson = "";
+  let latestReportName = "slidediff_review.html";
+
+  const statusEl = document.getElementById("status-msg");
+  const cspBadge = document.getElementById("csp-badge");
+  const btnCompare = document.getElementById("btn-compare");
+  const btnDemo = document.getElementById("btn-demo");
+  const exportBar = document.getElementById("export-bar");
+  const frame = document.getElementById("report-frame");
+  const headline = document.getElementById("result-headline");
+
+  function setStatus(msg, isError) {
+    statusEl.textContent = msg;
+    statusEl.classList.toggle("error", Boolean(isError));
+  }
+
+  function updateButtons() {
+    btnDemo.disabled = !pyodide;
+    btnCompare.disabled = !(pyodide && oldFile && newFile);
+  }
+
+  function wireDropzone(dzId, inputId, lblId, onFile) {
+    const dz = document.getElementById(dzId);
+    const inp = document.getElementById(inputId);
+    const lbl = document.getElementById(lblId);
+
+    const accept = (file) => {
+      if (!file) return;
+      onFile(file);
+      dz.classList.add("loaded");
+      lbl.textContent = file.name + " (" + (file.size / 1024).toFixed(1) + " KB)";
+      updateButtons();
+    };
+
+    inp.addEventListener("change", () => accept(inp.files[0]));
+    ["dragenter", "dragover"].forEach(ev => dz.addEventListener(ev, (e) => {
+      e.preventDefault();
+      dz.classList.add("dragover");
+    }));
+    ["dragleave", "drop"].forEach(ev => dz.addEventListener(ev, (e) => {
+      e.preventDefault();
+      dz.classList.remove("dragover");
+    }));
+    dz.addEventListener("drop", (e) => {
+      if (e.dataTransfer && e.dataTransfer.files.length > 0) {
+        accept(e.dataTransfer.files[0]);
+      }
+    });
+  }
+
+  wireDropzone("dz-old", "file-old", "lbl-old", (f) => { oldFile = f; });
+  wireDropzone("dz-new", "file-new", "lbl-new", (f) => { newFile = f; });
+
+  function lockNetworkWithCSP() {
+    // Enforce browser-level zero network egress before any user .pptx file is read
+    const meta = document.createElement("meta");
+    meta.httpEquiv = "Content-Security-Policy";
+    meta.content = "default-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' blob: data:; connect-src 'none';";
+    document.head.appendChild(meta);
+    cspBadge.textContent = "100% Local · Network Locked (CSP connect-src 'none')";
+  }
+
+  async function initEngine() {
+    try {
+      const zipResp = await fetch("./slidediff.pyz");
+      if (!zipResp.ok) throw new Error("Failed to fetch local slidediff.pyz (" + zipResp.status + ")");
+      const zipBytes = new Uint8Array(await zipResp.arrayBuffer());
+
+      pyodide = await loadPyodide();
+      pyodide.FS.mkdirTree("/work");
+      pyodide.FS.writeFile("/work/slidediff.pyz", zipBytes);
+      await pyodide.runPythonAsync(`
+import sys
+sys.path.insert(0, "/work/slidediff.pyz")
+import slidediff
+`);
+      lockNetworkWithCSP();
+      const ver = pyodide.runPython("import slidediff; slidediff.__version__");
+      setStatus("Ready — slidediff v" + ver + " loaded locally. Network connections are now locked off; drop two .pptx files or run the sample demo.");
+      updateButtons();
+    } catch (err) {
+      setStatus("Failed to initialize WebAssembly runtime: " + err.message, true);
+    }
+  }
+
+  function renderResults(htmlReport, jsonReport, labelText, downloadName) {
+    latestHtml = htmlReport;
+    latestJson = jsonReport;
+    latestReportName = downloadName;
+    headline.textContent = labelText;
+    frame.srcdoc = htmlReport;
+    exportBar.classList.add("visible");
+    frame.classList.add("visible");
+  }
+
+  function readOptions() {
+    return {
+      ignore_notes: document.getElementById("opt-ignore-notes").checked,
+      ignore_comments: document.getElementById("opt-ignore-comments").checked,
+      ignore_metadata: document.getElementById("opt-ignore-metadata").checked,
+      ignore_media: document.getElementById("opt-ignore-media").checked,
+    };
+  }
+
+  btnCompare.addEventListener("click", async () => {
+    if (!pyodide || !oldFile || !newFile) return;
+    const t0 = performance.now();
+    setStatus("Comparing presentations locally in WebAssembly...");
+    try {
+      const oldBuf = new Uint8Array(await oldFile.arrayBuffer());
+      const newBuf = new Uint8Array(await newFile.arrayBuffer());
+      const oldPath = "/work/" + oldFile.name.replace(/[^A-Za-z0-9._-]/g, "_");
+      const newPath = "/work/" + newFile.name.replace(/[^A-Za-z0-9._-]/g, "_");
+      pyodide.FS.writeFile(oldPath, oldBuf);
+      pyodide.FS.writeFile(newPath, newBuf);
+
+      pyodide.globals.set("_sd_old_path", oldPath);
+      pyodide.globals.set("_sd_new_path", newPath);
+      pyodide.globals.set("_sd_opts", pyodide.toPy(readOptions()));
+
+      const res = pyodide.runPython(`
+from slidediff.diff import DiffOptions, diff_pptx_files
+from slidediff.render_html import render_html
+from slidediff.render_json import render_json
+
+opts = DiffOptions(**_sd_opts)
+dd = diff_pptx_files(_sd_old_path, _sd_new_path, options=opts)
+s = dd.summary
+summary_txt = f"{s.old_slide_count} -> {s.new_slide_count} slides ({s.modified} modified, {s.added} added, {s.removed} removed, {s.moved + s.moved_modified} moved, {s.unchanged} unchanged)"
+(render_html(dd), render_json(dd), summary_txt)
+`).toJs();
+
+      try { pyodide.FS.unlink(oldPath); pyodide.FS.unlink(newPath); } catch (e) {}
+      const elapsed = (performance.now() - t0).toFixed(0);
+      setStatus("Diff completed locally in " + elapsed + " ms.");
+      renderResults(res[0], res[1], oldFile.name + " → " + newFile.name + " · " + res[2], "slidediff_review.html");
+    } catch (err) {
+      setStatus("Comparison error: " + err.message, true);
+    }
+  });
+
+  btnDemo.addEventListener("click", () => {
+    if (!pyodide) return;
+    const t0 = performance.now();
+    try {
+      pyodide.globals.set("_sd_opts", pyodide.toPy(readOptions()));
+      const res = pyodide.runPython(`
+from slidediff.demo import generate_demo_decks
+from slidediff.diff import DiffOptions, diff_pptx_files
+from slidediff.render_html import render_html
+from slidediff.render_json import render_json
+
+p1, p2 = generate_demo_decks("/work/demo")
+dd = diff_pptx_files(str(p1), str(p2), options=DiffOptions(**_sd_opts))
+s = dd.summary
+summary_txt = f"{s.old_slide_count} -> {s.new_slide_count} slides ({s.modified} modified, {s.added} added, {s.removed} removed, {s.moved + s.moved_modified} moved, {s.unchanged} unchanged)"
+(render_html(dd), render_json(dd), summary_txt)
+`).toJs();
+      const elapsed = (performance.now() - t0).toFixed(0);
+      setStatus("Built-in sample decks generated and compared locally in " + elapsed + " ms.");
+      renderResults(res[0], res[1], "Sample Demo (v1_quarterly_review.pptx → v2_quarterly_review.pptx) · " + res[2], "slidediff_demo_report.html");
+    } catch (err) {
+      setStatus("Demo error: " + err.message, true);
+    }
+  });
+
+  function downloadBlob(content, filename, mime) {
+    const blob = new Blob([content], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  document.getElementById("btn-dl-html").addEventListener("click", () => {
+    if (latestHtml) downloadBlob(latestHtml, latestReportName, "text/html;charset=utf-8");
+  });
+  document.getElementById("btn-dl-json").addEventListener("click", () => {
+    if (latestJson) downloadBlob(latestJson, latestReportName.replace(/\.html$/, ".json"), "application/json;charset=utf-8");
+  });
+
+  initEngine();
+})();
+</script>
+</body>
+</html>

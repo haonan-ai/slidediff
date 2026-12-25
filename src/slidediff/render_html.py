@@ -22,6 +22,18 @@ def _esc(text: str) -> str:
     return html.escape(text, quote=True)
 
 
+def _json_for_inline_script(value: object) -> str:
+    """Serialize JSON safely for embedding inside an HTML <script> block (prevents </script> XSS breakout)."""
+    return (
+        json.dumps(value, ensure_ascii=False)
+        .replace("<", "\\u003c")
+        .replace(">", "\\u003e")
+        .replace("&", "\\u0026")
+        .replace("\u2028", "\\u2028")
+        .replace("\u2029", "\\u2029")
+    )
+
+
 def _render_spans_html(spans: list[InlineSpan]) -> str:
     out: list[str] = []
     for sp in spans:
@@ -224,10 +236,14 @@ def render_html(deck_diff: DeckDiff) -> str:
 
     sidebar_items: list[str] = []
     slide_cards: list[str] = []
+    data_tag_count = 0
+    notes_tag_count = 0
     md_summary_lines: list[str] = [
         f"# Presentation Diff: {old_name} -> {new_name}",
-        f"- Slides: {s.old_slide_count} -> {s.new_slide_count} "
-        f"({s.modified} modified, {s.added} added, {s.removed} removed, {s.moved + s.moved_modified} moved, {s.unchanged} unchanged)",
+        (
+            f"- Slides: {s.old_slide_count} -> {s.new_slide_count} "
+            f"({s.modified} modified, {s.added} added, {s.removed} removed, {s.moved + s.moved_modified} moved, {s.unchanged} unchanged)"
+        ),
         "",
     ]
 
@@ -247,8 +263,10 @@ def render_html(deck_diff: DeckDiff) -> str:
             tags.append("moved-any")
         if has_notes:
             tags.append("notes")
+            notes_tag_count += 1
         if has_data:
             tags.append("data")
+            data_tag_count += 1
         if has_visual:
             tags.append("visual")
         tags_str = " ".join(tags)
@@ -341,20 +359,38 @@ def render_html(deck_diff: DeckDiff) -> str:
         if not sections:
             sections.append('<div class="unchanged-body">No semantic or visual differences on this slide.</div>')
 
+        table_search_parts: list[str] = []
+        for td in sd.table_diffs:
+            table_search_parts.append(td.name)
+            for rd in td.rows:
+                table_search_parts.extend(rd.old_cells)
+                table_search_parts.extend(rd.new_cells)
+
+        chart_search_parts: list[str] = []
+        for cd in sd.chart_diffs:
+            chart_search_parts.extend([cd.title, cd.old_type, cd.new_type, *cd.added_series, *cd.removed_series])
+            for vc in cd.value_changes:
+                chart_search_parts.extend([vc.series_name, vc.category, vc.old_value, vc.new_value])
+
         searchable_text = " ".join(
             [
                 pos_label,
                 sd.old_title,
                 sd.new_title,
                 *(d.old_text + " " + d.new_text for d in sd.text_diffs),
+                *(d.old_text + " " + d.new_text for d in sd.smartart_diffs),
+                *table_search_parts,
+                *chart_search_parts,
                 *(d.old_text + " " + d.new_text for d in sd.notes_diffs),
-                *(c.text for c in sd.comment_changes),
+                *(c.author + " " + c.text for c in sd.comment_changes),
+                *(mc.filename + " " + mc.detail for mc in sd.media_changes),
+                *sd.metadata_changes,
             ]
         ).lower()
 
         slide_cards.append(
             f'<article class="slide-card status-{_esc(sd.status)}" id="{card_id}" '
-            f'data-tags="{_esc(tags_str)}" data-search="{_esc(searchable_text[:1200])}">'
+            f'data-tags="{_esc(tags_str)}" data-search="{_esc(searchable_text[:8000])}">'
             f'<header class="card-head">'
             f'<div class="card-head-left">'
             f'<span class="pill pill-{_esc(sd.status)}">{_esc(_status_label(sd.status))}</span>'
@@ -379,7 +415,7 @@ def render_html(deck_diff: DeckDiff) -> str:
         w_items = "".join(f"<div>{_esc(w)}</div>" for w in deck_diff.visual_warnings)
         warnings_html = f'<div class="warn-banner">{w_items}</div>'
 
-    md_summary_json = json.dumps("\n".join(md_summary_lines))
+    md_summary_json = _json_for_inline_script("\n".join(md_summary_lines))
 
     return f"""<!DOCTYPE html>
 <html lang="en">
@@ -521,8 +557,8 @@ button.primary {{ background: var(--accent); color: #fff; border-color: var(--ac
       <button type="button" class="filter-btn" data-filter="added">Added ({s.added})</button>
       <button type="button" class="filter-btn" data-filter="removed">Removed ({s.removed})</button>
       <button type="button" class="filter-btn" data-filter="moved-any">Moved ({s.moved + s.moved_modified})</button>
-      <button type="button" class="filter-btn" data-filter="data">Tables/Charts ({s.tables_changed_slides + s.charts_changed_slides})</button>
-      <button type="button" class="filter-btn" data-filter="notes">Notes ({s.notes_changed_slides})</button>
+      <button type="button" class="filter-btn" data-filter="data">Tables/Charts ({data_tag_count})</button>
+      <button type="button" class="filter-btn" data-filter="notes">Notes ({notes_tag_count})</button>
     </div>
     <nav id="slide-nav">{"".join(sidebar_items)}</nav>
   </aside>
@@ -578,26 +614,23 @@ button.primary {{ background: var(--accent); color: #fff; border-color: var(--ac
   }});
   document.getElementById("search-box").addEventListener("input", applyFilters);
 
-  // Visual diff mode tabs
-  document.querySelectorAll(".vis-tabs").forEach(group => {{
-    const target = document.getElementById("vis-" + group.dataset.target);
-    group.querySelectorAll(".vis-tab").forEach(btn => {{
-      btn.addEventListener("click", () => {{
-        group.querySelectorAll(".vis-tab").forEach(b => b.classList.remove("active"));
-        btn.classList.add("active");
-        if (target) target.dataset.active = btn.dataset.mode;
-      }});
-    }});
-  }});
-
   // Interactive before/after slider
+  const sliderSyncFns = [];
   document.querySelectorAll(".slider-stage").forEach(stage => {{
     const range = stage.querySelector(".slider-range");
     const wrap = stage.querySelector(".slider-before-wrap");
     const divider = stage.querySelector(".slider-divider");
     const beforeImg = stage.querySelector(".slider-before");
-    const syncWidth = () => {{ if (beforeImg) beforeImg.style.width = stage.clientWidth + "px"; }};
+    const syncWidth = () => {{
+      if (beforeImg && stage.clientWidth > 0) {{
+        beforeImg.style.width = stage.clientWidth + "px";
+      }}
+    }};
+    sliderSyncFns.push(syncWidth);
     window.addEventListener("resize", syncWidth);
+    if (window.ResizeObserver) {{
+      new ResizeObserver(syncWidth).observe(stage);
+    }}
     syncWidth();
     if (range && wrap && divider) {{
       range.addEventListener("input", () => {{
@@ -607,6 +640,23 @@ button.primary {{ background: var(--accent); color: #fff; border-color: var(--ac
         divider.style.left = pct;
       }});
     }}
+  }});
+
+  // Visual diff mode tabs
+  document.querySelectorAll(".vis-tabs").forEach(group => {{
+    const target = document.getElementById("vis-" + group.dataset.target);
+    group.querySelectorAll(".vis-tab").forEach(btn => {{
+      btn.addEventListener("click", () => {{
+        group.querySelectorAll(".vis-tab").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        if (target) {{
+          target.dataset.active = btn.dataset.mode;
+          if (btn.dataset.mode === "slider") {{
+            requestAnimationFrame(() => sliderSyncFns.forEach(fn => fn()));
+          }}
+        }}
+      }});
+    }});
   }});
 
   // Reviewer checkboxes persisted locally

@@ -92,7 +92,7 @@ class TestAlignAndDiff(unittest.TestCase):
             self.assertEqual("".join(ins_tokens), "核心")
 
             # Body CJK inline replacement: 华南 -> 海外
-            body_mod = [d for d in sd.text_diffs if d.kind == "replace"][0]
+            body_mod = next(d for d in sd.text_diffs if d.kind == "replace")
             del_text = "".join(sp.text for sp in body_mod.spans if sp.tag == "delete")
             ins_text = "".join(sp.text for sp in body_mod.spans if sp.tag == "insert")
             self.assertEqual(del_text, "华南")
@@ -256,6 +256,60 @@ class TestAlignAndDiff(unittest.TestCase):
             e2 = build_pptx(root / "empty2.pptx", [])
             dd_empty = diff_pptx_files(str(e1), str(e2))
             self.assertEqual(dd_empty.summary.total_changed, 0)
+
+    def test_duplicate_chart_categories_and_z_order_stability(self) -> None:
+        import zipfile
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            # 1. Duplicate category labels (e.g., multi-year Q1/Q2) must NOT overwrite earlier points
+            c1 = build_pptx(
+                root / "c1.pptx",
+                [
+                    DemoSlideSpec(
+                        title="Multi-Year",
+                        chart=DemoChartSpec("ARR", ["Q1", "Q2", "Q1", "Q2"], [("Core", [10.0, 12.0, 20.0, 24.0])]),
+                    )
+                ],
+            )
+            c2 = build_pptx(
+                root / "c2.pptx",
+                [
+                    DemoSlideSpec(
+                        title="Multi-Year",
+                        chart=DemoChartSpec("ARR", ["Q1", "Q2", "Q1", "Q2"], [("Core", [99.0, 12.0, 20.0, 24.0])]),
+                    )
+                ],
+            )
+            dd_c = diff_pptx_files(str(c1), str(c2))
+            self.assertEqual(dd_c.summary.modified, 1)
+            changes = dd_c.slides[0].chart_diffs[0].value_changes
+            self.assertEqual(len(changes), 1)
+            self.assertEqual(changes[0].category, "Q1 (#1)")
+            self.assertEqual(changes[0].delta, 89.0)
+
+            # 2. Bring-to-Front / Send-to-Back (pure Z-order swap with identical coordinates & text)
+            base = build_pptx(root / "z0.pptx", [DemoSlideSpec(title="Two Columns")])
+            box_left = (
+                '<p:sp><p:nvSpPr><p:cNvPr id="10" name="Left"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>'
+                '<p:spPr><a:xfrm><a:off x="500000" y="1500000"/><a:ext cx="3000000" cy="800000"/></a:xfrm></p:spPr>'
+                '<p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:t>Left Summary</a:t></a:r></a:p></p:txBody></p:sp>'
+            )
+            box_right = (
+                '<p:sp><p:nvSpPr><p:cNvPr id="11" name="Right"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>'
+                '<p:spPr><a:xfrm><a:off x="4500000" y="1500000"/><a:ext cx="3000000" cy="800000"/></a:xfrm></p:spPr>'
+                '<p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:t>Right Details</a:t></a:r></a:p></p:txBody></p:sp>'
+            )
+            for fname, payload in [("z1.pptx", box_left + box_right), ("z2.pptx", box_right + box_left)]:
+                with zipfile.ZipFile(base, "r") as zin, zipfile.ZipFile(root / fname, "w") as zout:
+                    for item in zin.infolist():
+                        raw = zin.read(item.filename)
+                        if item.filename == "ppt/slides/slide1.xml":
+                            raw = raw.decode("utf-8").replace("</p:spTree>", payload + "</p:spTree>", 1).encode("utf-8")
+                        zout.writestr(item, raw)
+            dd_z = diff_pptx_files(str(root / "z1.pptx"), str(root / "z2.pptx"))
+            self.assertEqual(dd_z.summary.total_changed, 0)
+            self.assertEqual(dd_z.slides[0].status, "unchanged")
 
 
 if __name__ == "__main__":

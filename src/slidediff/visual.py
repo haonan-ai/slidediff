@@ -9,8 +9,10 @@ import shutil
 import subprocess
 import tempfile
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from slidediff.models import DeckDiff, VisualDiffResult
 
@@ -23,10 +25,13 @@ def _prepare_renderable_pptx(pptx_path: Path, work_dir: Path) -> Path:
     with zipfile.ZipFile(pptx_path, "r") as zin:
         has_hidden = False
         for name in zin.namelist():
-            if name.startswith("ppt/slides/slide") and name.endswith(".xml"):
-                if _SLIDE_SHOW_ATTR_RE.search(zin.read(name)):
-                    has_hidden = True
-                    break
+            if (
+                name.startswith("ppt/slides/slide")
+                and name.endswith(".xml")
+                and _SLIDE_SHOW_ATTR_RE.search(zin.read(name))
+            ):
+                has_hidden = True
+                break
         if not has_hidden:
             return pptx_path
 
@@ -107,7 +112,7 @@ def _render_deck_to_pngs(
         str(pdf_dir),
         str(render_src.resolve()),
     ]
-    proc = subprocess.run(cmd_lo, capture_output=True, text=True, timeout=timeout_s)
+    proc = subprocess.run(cmd_lo, capture_output=True, text=True, timeout=timeout_s, check=False)
     if proc.returncode != 0:
         raise RuntimeError(f"LibreOffice PDF conversion failed ({proc.returncode}): {proc.stderr.strip()[:300]}")
 
@@ -124,7 +129,7 @@ def _render_deck_to_pngs(
         str(pdfs[0]),
         str(prefix),
     ]
-    proc2 = subprocess.run(cmd_ppm, capture_output=True, text=True, timeout=timeout_s)
+    proc2 = subprocess.run(cmd_ppm, capture_output=True, text=True, timeout=timeout_s, check=False)
     if proc2.returncode != 0:
         raise RuntimeError(f"pdftoppm failed ({proc2.returncode}): {proc2.stderr.strip()[:300]}")
 
@@ -138,7 +143,7 @@ def _render_deck_to_pngs(
     return pngs
 
 
-def _encode_image_b64(img: "PIL.Image.Image", *, max_width: int = 960) -> tuple[str, str]:
+def _encode_image_b64(img: Any, *, max_width: int = 960) -> tuple[str, str]:
     from PIL import Image, features
 
     if img.width > max_width:
@@ -161,6 +166,7 @@ def _compute_pixel_diff(
     *,
     channel_threshold: int = 14,
     max_width: int = 960,
+    encode_unchanged: bool = False,
 ) -> VisualDiffResult:
     from PIL import Image, ImageChops
 
@@ -214,6 +220,14 @@ def _compute_pixel_diff(
         total_pixels = max(1, rgb_old.width * rgb_old.height)
         diff_ratio = round(changed_pixels / total_pixels, 6)
 
+        if not encode_unchanged and diff_ratio < 0.0002:
+            return VisualDiffResult(
+                available=True,
+                diff_ratio=diff_ratio,
+                changed_pixels=changed_pixels,
+                total_pixels=total_pixels,
+            )
+
         # Build crisp visual diff overlay: muted grayscale base + vivid crimson highlight
         gray_base = rgb_new_cmp.convert("L").convert("RGB")
         faded = Image.blend(gray_base, Image.new("RGB", rgb_old.size, (255, 255, 255)), 0.35)
@@ -255,8 +269,11 @@ def attach_visual_diffs(
     try:
         with tempfile.TemporaryDirectory(prefix="slidediff_vis_") as tmp:
             tmp_path = Path(tmp)
-            old_pngs = _render_deck_to_pngs(Path(deck_diff.old_path), tmp_path / "old", tc, dpi=dpi)
-            new_pngs = _render_deck_to_pngs(Path(deck_diff.new_path), tmp_path / "new", tc, dpi=dpi)
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                fut_old = pool.submit(_render_deck_to_pngs, Path(deck_diff.old_path), tmp_path / "old", tc, dpi=dpi)
+                fut_new = pool.submit(_render_deck_to_pngs, Path(deck_diff.new_path), tmp_path / "new", tc, dpi=dpi)
+                old_pngs = fut_old.result()
+                new_pngs = fut_new.result()
 
             if len(old_pngs) != deck_diff.summary.old_slide_count:
                 deck_diff.visual_warnings.append(
@@ -281,7 +298,12 @@ def attach_visual_diffs(
                     if sd.new_index is not None and 1 <= sd.new_index <= len(new_pngs)
                     else None
                 )
-                vis = _compute_pixel_diff(old_png, new_png, max_width=max_width)
+                vis = _compute_pixel_diff(
+                    old_png,
+                    new_png,
+                    max_width=max_width,
+                    encode_unchanged=(sd.status != "unchanged"),
+                )
                 sd.visual = vis
                 if vis.available and sd.old_index is not None and sd.new_index is not None and vis.diff_ratio >= 0.0002:
                     visual_changed_count += 1

@@ -86,11 +86,26 @@ def install_git_driver(
     actions: list[str] = []
     cwd = Path(repo_dir).resolve()
 
+    set_global_attr_cfg = False
     if global_scope:
         git_cfg_cmd = ["git", "config", "--global", "diff.pptx.textconv", command]
-        attrs_path = Path.home() / ".config" / "git" / "attributes"
-        actions.append(f"git config --global diff.pptx.textconv \"{command}\"")
-        actions.append(f"git config --global core.attributesfile \"{attrs_path}\"")
+        existing_attr = subprocess.run(
+            ["git", "config", "--global", "--get", "core.attributesfile"],
+            cwd=cwd,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        configured_path = existing_attr.stdout.strip() if existing_attr.returncode == 0 else ""
+        if configured_path:
+            attrs_path = Path(configured_path).expanduser()
+            actions.append(f"git config --global diff.pptx.textconv \"{command}\"")
+            actions.append(f"Using existing global core.attributesfile: \"{attrs_path}\"")
+        else:
+            attrs_path = Path.home() / ".config" / "git" / "attributes"
+            set_global_attr_cfg = True
+            actions.append(f"git config --global diff.pptx.textconv \"{command}\"")
+            actions.append(f"git config --global core.attributesfile \"{attrs_path}\"")
     else:
         # Verify inside git repo
         chk = subprocess.run(
@@ -98,6 +113,7 @@ def install_git_driver(
             cwd=cwd,
             capture_output=True,
             text=True,
+            check=False,
         )
         if chk.returncode != 0:
             raise RuntimeError(
@@ -121,11 +137,11 @@ def install_git_driver(
     if dry_run:
         return actions
 
-    proc = subprocess.run(git_cfg_cmd, cwd=cwd, capture_output=True, text=True)
+    proc = subprocess.run(git_cfg_cmd, cwd=cwd, capture_output=True, text=True, check=False)
     if proc.returncode != 0:
         raise RuntimeError(f"git config failed: {proc.stderr.strip()}")
 
-    if global_scope:
+    if global_scope and set_global_attr_cfg:
         subprocess.run(
             ["git", "config", "--global", "core.attributesfile", str(attrs_path)],
             cwd=cwd,
