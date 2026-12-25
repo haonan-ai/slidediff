@@ -158,6 +158,18 @@ def _build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    # Ensure UTF-8 output on Windows consoles when printing CJK slide text or arrows
+    if hasattr(sys.stdout, "reconfigure"):
+        try:
+            sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
+    if hasattr(sys.stderr, "reconfigure"):
+        try:
+            sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
+
     raw_args = list(sys.argv[1:] if argv is None else argv)
 
     # Ergonomic shorthand: `slidediff old.pptx new.pptx [...]` -> implicit `compare`

@@ -35,8 +35,8 @@ jobs:
           python scripts/build_zipapp.py
           python dist/slidediff.pyz --version
           python dist/slidediff.pyz demo --out-dir ./ci-demo --html ./ci-demo/report.html --no-color
-      - name: Verify clean editable install
+      - name: Verify clean package install
         run: |
-          python -m pip install --no-build-isolation --no-deps .
+          python -m pip install --no-deps .
           slidediff --version
           slidediff check-env

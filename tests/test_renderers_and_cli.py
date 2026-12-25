@@ -6,6 +6,7 @@ import io
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import unittest
 from contextlib import redirect_stdout
@@ -92,8 +93,9 @@ class TestRenderersAndCli(unittest.TestCase):
             subprocess.run(["git", "config", "user.name", "Test"], cwd=repo, check=True, capture_output=True)
             subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=repo, check=True, capture_output=True)
 
-            # Install twice to verify idempotency
-            python_cmd = f"python3 -m slidediff textconv"
+            # Install twice to verify idempotency (use POSIX-quoted sys.executable for cross-platform Git sh)
+            python_exe = Path(sys.executable).as_posix()
+            python_cmd = f'"{python_exe}" -m slidediff textconv'
             install_git_driver(repo_dir=repo, command=python_cmd)
             install_git_driver(repo_dir=repo, command=python_cmd)
 
@@ -109,8 +111,17 @@ class TestRenderersAndCli(unittest.TestCase):
 
             deck.write_bytes(p2.read_bytes())
             src_dir = str(Path(__file__).resolve().parents[1] / "src")
-            env = {**os.environ, "PYTHONPATH": src_dir}
-            diff_proc = subprocess.run(["git", "diff", "quarterly.pptx"], cwd=repo, env=env, capture_output=True, text=True, check=True)
+            env = {**os.environ, "PYTHONPATH": src_dir, "PYTHONIOENCODING": "utf-8"}
+            diff_proc = subprocess.run(
+                ["git", "diff", "quarterly.pptx"],
+                cwd=repo,
+                env=env,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                check=True,
+            )
             self.assertIn("Key Performance Indicators", diff_proc.stdout)
             self.assertIn("16.9", diff_proc.stdout)
             self.assertIn("Security & Compliance Milestones", diff_proc.stdout)

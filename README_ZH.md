@@ -34,17 +34,16 @@
 ### 1. 安装（或零安装体验）
 
 ```bash
-# 方式 A：使用 uv 零安装一键体验内置演示
-uvx slidediff demo --html demo_report.html
+# 方式 A：下载单文件可执行包（仅 47 KB，零依赖，仅需 Python 3.10+）
+curl -fsSLO https://github.com/haonan-ai/slidediff/releases/latest/download/slidediff.pyz
+python3 slidediff.pyz demo --html demo_report.html
 
-# 方式 B：从源码安装（核心语义对比零第三方依赖）
-pip install .
+# 方式 B：直接从 GitHub 安装（核心语义对比零第三方依赖）
+pip install "git+https://github.com/haonan-ai/slidediff.git"
 
 # 方式 C：安装含 Pillow 的视觉 Diff 可选扩展
-pip install ".[visual]"
+pip install "slidediff[visual] @ git+https://github.com/haonan-ai/slidediff.git"
 ```
-
-*(也可直接下载 Release 中的跨平台单文件可执行包 `slidediff.pyz`，执行 `python3 slidediff.pyz ...`。)*
 
 ### 2. 对比两份 `.pptx` 演示文稿
 

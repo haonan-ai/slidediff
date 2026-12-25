@@ -34,17 +34,16 @@ When confidential decks (`Board_Deck_v2_final_edits.pptx`) cannot be uploaded to
 ### 1. Install (or run without installing)
 
 ```bash
-# Option A: Zero-install one-liner with uv
-uvx slidediff demo --html demo_report.html
+# Option A: Standalone zero-dependency executable (47 KB, requires only Python 3.10+)
+curl -fsSLO https://github.com/haonan-ai/slidediff/releases/latest/download/slidediff.pyz
+python3 slidediff.pyz demo --html demo_report.html
 
-# Option B: Install from source (core semantic diff, zero dependencies)
-pip install .
+# Option B: Install directly from GitHub (core semantic diff, zero dependencies)
+pip install "git+https://github.com/haonan-ai/slidediff.git"
 
 # Option C: Include Pillow for optional --visual pixel-diff rendering
-pip install ".[visual]"
+pip install "slidediff[visual] @ git+https://github.com/haonan-ai/slidediff.git"
 ```
-
-*(You can also download the standalone cross-platform single-file executable `slidediff.pyz` from Releases and run `python3 slidediff.pyz ...`.)*
 
 ### 2. Compare two `.pptx` decks
 
