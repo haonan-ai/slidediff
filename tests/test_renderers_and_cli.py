@@ -232,6 +232,33 @@ class TestRenderersAndCli(unittest.TestCase):
             self.assertIn("connect-src 'none'", index_txt)
             self.assertIn("./slidediff.pyz", index_txt)
 
+    def test_markdown_renderer_file_and_stdout(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            p1, p2 = generate_demo_decks(Path(td))
+            md_file = Path(td) / "pr_diff.md"
+            rc = main([str(p1), str(p2), "--markdown", str(md_file), "--no-color"])
+            self.assertEqual(rc, 0)
+            md_txt = md_file.read_text(encoding="utf-8")
+            self.assertIn("# PowerPoint Diff Report (`slidediff`)", md_txt)
+            self.assertIn("## Slide Overview", md_txt)
+            self.assertIn("**Chart Changes**", md_txt)
+            self.assertIn("**Table Changes**", md_txt)
+            self.assertIn("**Speaker Notes**", md_txt)
+
+            # `--md -` streams Markdown cleanly to stdout
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                rc_stdout = main([str(p1), str(p2), "--md", "-"])
+            self.assertEqual(rc_stdout, 0)
+            self.assertEqual(buf.getvalue(), md_txt)
+
+            # Identical decks emit clean "No differences detected."
+            buf_eq = io.StringIO()
+            with redirect_stdout(buf_eq):
+                rc_eq = main([str(p1), str(p1), "--md", "-", "--exit-code"])
+            self.assertEqual(rc_eq, 0)
+            self.assertIn("No differences detected.", buf_eq.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main()

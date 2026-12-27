@@ -2,6 +2,11 @@
 
 All notable changes to `slidediff` are documented in this file.
 
+## [0.2.0] - 2026-12-27
+
+### Added
+- **Native GitHub-Flavored Markdown export (`--markdown FILE` / `--md FILE`, plus `-` for stdout)**: Generates clean GFM slide overview tables, inline text/notes diffs, table cell changes, chart deltas (`Δ` and `%`), comments, and media updates ready for GitHub PR comments, `$GITHUB_STEP_SUMMARY`, Notion, Feishu, and Slack (also supported in `slidediff demo --markdown`).
+
 ## [0.1.2] - 2026-12-25
 
 ### Added

@@ -13,6 +13,7 @@ from slidediff.git_integration import install_git_driver, render_textconv
 from slidediff.ooxml import PptxParseError
 from slidediff.render_html import render_html
 from slidediff.render_json import render_json
+from slidediff.render_markdown import render_markdown
 from slidediff.render_terminal import render_terminal, should_use_color
 from slidediff.visual import attach_visual_diffs, detect_visual_toolchain
 
@@ -23,6 +24,13 @@ def _add_compare_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("old", help="Path to the original (before) .pptx file")
     parser.add_argument("new", help="Path to the modified (after) .pptx file")
     parser.add_argument("--html", metavar="FILE", help="Write a self-contained offline HTML review report")
+    parser.add_argument(
+        "--markdown",
+        "--md",
+        metavar="FILE",
+        dest="markdown_out",
+        help="Write a GitHub-Flavored Markdown diff report (use '-' for stdout)",
+    )
     parser.add_argument("--json", metavar="FILE", dest="json_out", help="Write structured JSON diff (use '-' for stdout)")
     parser.add_argument(
         "--include-images",
@@ -89,18 +97,28 @@ def _run_compare(args: argparse.Namespace) -> int:
         html_path.parent.mkdir(parents=True, exist_ok=True)
         html_path.write_text(render_html(deck_diff), encoding="utf-8")
 
-    json_to_stdout = False
+    stdout_consumed = False
+    if args.markdown_out:
+        md_text = render_markdown(deck_diff, show_unchanged=args.show_unchanged)
+        if args.markdown_out == "-":
+            sys.stdout.write(md_text)
+            stdout_consumed = True
+        else:
+            mp = Path(args.markdown_out)
+            mp.parent.mkdir(parents=True, exist_ok=True)
+            mp.write_text(md_text, encoding="utf-8")
+
     if args.json_out:
         json_text = render_json(deck_diff, include_images=args.include_images)
         if args.json_out == "-":
             print(json_text)
-            json_to_stdout = True
+            stdout_consumed = True
         else:
             jp = Path(args.json_out)
             jp.parent.mkdir(parents=True, exist_ok=True)
             jp.write_text(json_text, encoding="utf-8")
 
-    if not json_to_stdout:
+    if not stdout_consumed:
         print(
             render_terminal(
                 deck_diff,
@@ -111,6 +129,8 @@ def _run_compare(args: argparse.Namespace) -> int:
         )
         if args.html:
             print(f"\nHTML review report written to: {Path(args.html).resolve()}")
+        if args.markdown_out and args.markdown_out != "-":
+            print(f"Markdown diff written to: {Path(args.markdown_out).resolve()}")
         if args.json_out and args.json_out != "-":
             print(f"JSON diff written to: {Path(args.json_out).resolve()}")
 
@@ -150,6 +170,13 @@ def _build_parser() -> argparse.ArgumentParser:
     p_demo = sub.add_parser("demo", help="Generate two sample .pptx decks and diff them immediately")
     p_demo.add_argument("--out-dir", default="slidediff-demo", help="Directory for generated sample decks")
     p_demo.add_argument("--html", metavar="FILE", help="Also write an interactive HTML report for the demo")
+    p_demo.add_argument(
+        "--markdown",
+        "--md",
+        metavar="FILE",
+        dest="markdown_out",
+        help="Also write a GitHub-Flavored Markdown diff report for the demo",
+    )
     p_demo.add_argument("--visual", action="store_true", help="Also render visual pixel diffs if toolchain is ready")
     p_demo.add_argument("--no-color", action="store_true", help="Disable ANSI color output")
 
@@ -214,6 +241,11 @@ def main(argv: list[str] | None = None) -> int:
                 hp.parent.mkdir(parents=True, exist_ok=True)
                 hp.write_text(render_html(deck_diff), encoding="utf-8")
                 print(f"\nDemo HTML review report written to: {hp.resolve()}")
+            if args.markdown_out:
+                mp = Path(args.markdown_out)
+                mp.parent.mkdir(parents=True, exist_ok=True)
+                mp.write_text(render_markdown(deck_diff), encoding="utf-8")
+                print(f"Demo Markdown diff written to: {mp.resolve()}")
             return 0
 
         if args.command == "check-env":
