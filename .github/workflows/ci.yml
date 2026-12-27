@@ -39,9 +39,9 @@ jobs:
         run: |
           python scripts/build_zipapp.py
           python dist/slidediff.pyz --version
-          python dist/slidediff.pyz demo --out-dir ./ci-demo --html ./ci-demo/report.html --no-color
+          python dist/slidediff.pyz demo --out-dir ./ci-demo --html ./ci-demo/report.html --markdown ./ci-demo/report.md --no-color
       - name: Verify clean package install
         run: |
-          python -m pip install --no-deps .
+          python -m pip install --retries 5 --no-deps .
           slidediff --version
           slidediff check-env
