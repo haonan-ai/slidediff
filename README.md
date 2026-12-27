@@ -60,6 +60,9 @@ slidediff before.pptx after.pptx
 # Generate a shareable offline HTML review report (+ optional visual pixel diff)
 slidediff before.pptx after.pptx --html review.html --visual
 
+# Export GitHub-Flavored Markdown for PR comments, CI summaries, or Notion/Feishu (`-` for stdout)
+slidediff before.pptx after.pptx --markdown diff.md
+
 # CI / automation gate (exit code 1 on diff, 0 on identical) + structured JSON
 slidediff before.pptx after.pptx --json diff.json --exit-code
 ```

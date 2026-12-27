@@ -60,6 +60,9 @@ slidediff before.pptx after.pptx
 # 生成可发给同事的离线单文件 HTML 审阅报告（可加 --visual 开启视觉像素对比）
 slidediff before.pptx after.pptx --html review.html --visual
 
+# 导出 GitHub/飞书/Notion 兼容的 Markdown 变更摘要（传 `-` 直接输出到标准输出）
+slidediff before.pptx after.pptx --markdown diff.md
+
 # CI / 自动化门禁（有差异返回退出码 1，无差异返回 0）并导出结构化 JSON
 slidediff before.pptx after.pptx --json diff.json --exit-code
 ```
