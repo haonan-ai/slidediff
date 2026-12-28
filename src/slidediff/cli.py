@@ -186,16 +186,18 @@ def _build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     # Ensure UTF-8 output on Windows consoles when printing CJK slide text or arrows
-    if hasattr(sys.stdout, "reconfigure"):
+    reconf_out = getattr(sys.stdout, "reconfigure", None)
+    if callable(reconf_out):
         try:
-            sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+            reconf_out(encoding="utf-8", errors="replace")
         except (OSError, ValueError, AttributeError):
-            sys.stdout = sys.stdout
-    if hasattr(sys.stderr, "reconfigure"):
+            pass
+    reconf_err = getattr(sys.stderr, "reconfigure", None)
+    if callable(reconf_err):
         try:
-            sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+            reconf_err(encoding="utf-8", errors="replace")
         except (OSError, ValueError, AttributeError):
-            sys.stderr = sys.stderr
+            pass
 
     raw_args = list(sys.argv[1:] if argv is None else argv)
 
