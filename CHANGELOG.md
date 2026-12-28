@@ -2,6 +2,11 @@
 
 All notable changes to `slidediff` are documented in this file.
 
+## [0.4.0] - 2026-12-28
+
+### Added
+- **PowerPoint Section Header extraction & diffing (`<p14:sectionLst>` / `<p14:section>`)**: Maps each slide to its presentation section and reports section renames or cross-section slide moves cleanly across terminal, JSON, Markdown, and offline HTML reports.
+
 ## [0.3.0] - 2026-12-28
 
 ### Added

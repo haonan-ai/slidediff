@@ -421,6 +421,61 @@ class TestOoxmlParser(unittest.TestCase):
             res = diff_presentations(pres_old, pres_new)
             self.assertEqual(res.summary.modified, 1)
 
+    def test_v040_slide_section_extraction_and_diff(self) -> None:
+        from slidediff.diff import diff_presentations
+
+        with tempfile.TemporaryDirectory() as tmp:
+            p1 = Path(tmp) / "sec1.pptx"
+            p2 = Path(tmp) / "sec2.pptx"
+
+            def _make_sec_deck(path: Path, sec_name: str) -> None:
+                with zipfile.ZipFile(path, "w") as zf:
+                    zf.writestr(
+                        "ppt/presentation.xml",
+                        f"""<?xml version="1.0" encoding="UTF-8"?>
+                        <p:presentation xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"
+                                        xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+                                        xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main">
+                          <p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst>
+                          <p:extLst><p:ext uri="{{521415D9-36F7-43E2-AB2F-B90AF26B5E84}}">
+                            <p14:sectionLst>
+                              <p14:section name="{sec_name}" id="{{1}}">
+                                <p14:sldIdLst><p14:sldId id="256"/></p14:sldIdLst>
+                              </p14:section>
+                            </p14:sectionLst>
+                          </p:ext></p:extLst>
+                        </p:presentation>""",
+                    )
+                    zf.writestr(
+                        "ppt/_rels/presentation.xml.rels",
+                        """<?xml version="1.0" encoding="UTF-8"?>
+                        <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+                          <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide1.xml"/>
+                        </Relationships>""",
+                    )
+                    zf.writestr(
+                        "ppt/slides/slide1.xml",
+                        """<?xml version="1.0" encoding="UTF-8"?>
+                        <p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"
+                               xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+                          <p:cSld><p:spTree><p:sp>
+                            <p:nvSpPr><p:cNvPr id="2" name="Title"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>
+                            <p:spPr/>
+                            <p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:t>Roadmap</a:t></a:r></a:p></p:txBody>
+                          </p:sp></p:spTree></p:cSld>
+                        </p:sld>""",
+                    )
+
+            _make_sec_deck(p1, "Q3 Review")
+            _make_sec_deck(p2, "Q4 Strategy")
+            pres1 = parse_pptx(p1)
+            pres2 = parse_pptx(p2)
+            self.assertEqual(pres1.slides[0].section_name, "Q3 Review")
+            self.assertEqual(pres2.slides[0].section_name, "Q4 Strategy")
+            res = diff_presentations(pres1, pres2)
+            self.assertEqual(res.summary.modified, 1)
+            self.assertIn("Section: 'Q3 Review' -> 'Q4 Strategy'", res.slides[0].metadata_changes)
+
 
 if __name__ == "__main__":
     unittest.main()

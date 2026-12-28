@@ -800,6 +800,10 @@ def diff_presentations(
             meta_changes.append(
                 f"Layout: '{os_slide.layout_name or '(none)'}' -> '{ns_slide.layout_name or '(none)'}'"
             )
+        if os_slide.section_name != ns_slide.section_name and (os_slide.section_name or ns_slide.section_name):
+            meta_changes.append(
+                f"Section: '{os_slide.section_name or '(none)'}' -> '{ns_slide.section_name or '(none)'}'"
+            )
 
         sd = SlideDiff(
             status="unchanged",

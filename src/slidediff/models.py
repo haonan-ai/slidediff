@@ -96,6 +96,7 @@ class SlideData:
     title: str
     hidden: bool = False
     layout_name: str = ""
+    section_name: str = ""
     text_blocks: list[TextBlock] = field(default_factory=list)
     tables: list[TableData] = field(default_factory=list)
     charts: list[ChartData] = field(default_factory=list)

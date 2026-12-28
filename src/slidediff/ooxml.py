@@ -863,6 +863,20 @@ def _extract_layout_name(zf: zipfile.ZipFile, slide_rels: dict[str, tuple[str, s
     return ""
 
 
+def _extract_slide_sections(pres_root: ET.Element) -> dict[str, str]:
+    """Map slide numeric ID (`p:sldId/@id`) to its PowerPoint Section name (`<p14:sectionLst>`)."""
+    mapping: dict[str, str] = {}
+    for sec in _iter_descendants_resolved(pres_root, "section"):
+        sec_name = _attr_local(sec, "name", "").strip()
+        if not sec_name:
+            continue
+        for sld_id in _iter_descendants_resolved(sec, "sldId"):
+            sid = _attr_local(sld_id, "id", "").strip()
+            if sid:
+                mapping[sid] = sec_name
+    return mapping
+
+
 def parse_pptx(path: str | Path) -> PresentationData:
     """Parse a .pptx file into a structured PresentationData model."""
     p = Path(path)
@@ -898,6 +912,7 @@ def parse_pptx(path: str | Path) -> PresentationData:
         pres_rels = _parse_rels(zf, "ppt/presentation.xml")
         metadata = _extract_metadata(zf, pres_root)
         authors = _extract_comment_authors(zf)
+        section_by_slide_id = _extract_slide_sections(pres_root)
 
         # Authoritative slide order from <p:sldIdLst>
         ordered_slides: list[tuple[str, str]] = []
@@ -1064,6 +1079,7 @@ def parse_pptx(path: str | Path) -> PresentationData:
                     title=title,
                     hidden=hidden,
                     layout_name=layout_name,
+                    section_name=section_by_slide_id.get(slide_id, ""),
                     text_blocks=text_blocks,
                     tables=tables,
                     charts=charts,
