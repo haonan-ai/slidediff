@@ -340,6 +340,87 @@ class TestOoxmlParser(unittest.TestCase):
             self.assertEqual(s.charts[0].series[0].categories, ["Start ARR", "Expansion", "End ARR"])
             self.assertEqual(s.charts[0].series[0].values, ["100", "25", "125"])
 
+    def test_v030_superscript_subscript_ruby_and_strikethrough_preservation(self) -> None:
+        from slidediff.diff import diff_presentations
+
+        with tempfile.TemporaryDirectory() as tmp:
+            p_old = Path(tmp) / "old.pptx"
+            p_new = Path(tmp) / "new.pptx"
+
+            def _make_deck(path: Path, body_xml: str) -> None:
+                with zipfile.ZipFile(path, "w") as zf:
+                    zf.writestr(
+                        "ppt/presentation.xml",
+                        """<?xml version="1.0" encoding="UTF-8"?>
+                        <p:presentation xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"
+                                        xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+                          <p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst>
+                        </p:presentation>""",
+                    )
+                    zf.writestr(
+                        "ppt/_rels/presentation.xml.rels",
+                        """<?xml version="1.0" encoding="UTF-8"?>
+                        <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+                          <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide1.xml"/>
+                        </Relationships>""",
+                    )
+                    zf.writestr(
+                        "ppt/slides/slide1.xml",
+                        f"""<?xml version="1.0" encoding="UTF-8"?>
+                        <p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"
+                               xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+                          <p:cSld><p:spTree><p:sp>
+                            <p:nvSpPr><p:cNvPr id="2" name="Body"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>
+                            <p:spPr/>
+                            <p:txBody><a:bodyPr/><a:lstStyle/>{body_xml}</p:txBody>
+                          </p:sp></p:spTree></p:cSld>
+                        </p:sld>""",
+                    )
+
+            old_xml = """
+              <a:p>
+                <a:r><a:t>Scale: 10</a:t></a:r>
+                <a:r><a:rPr baseline="30000"/><a:t>8</a:t></a:r>
+                <a:r><a:t> H</a:t></a:r>
+                <a:r><a:rPr baseline="-25000"/><a:t>2</a:t></a:r>
+                <a:r><a:t>O </a:t></a:r>
+                <a:r><a:rPr baseline="30000"/><a:t>max</a:t></a:r>
+              </a:p>
+              <a:p>
+                <a:ruby>
+                  <a:rubyBase><a:r><a:t>東京</a:t></a:r></a:rubyBase>
+                  <a:rt><a:r><a:t>とうきょう</a:t></a:r></a:rt>
+                </a:ruby>
+              </a:p>
+              <a:p><a:r><a:t>$1.2M</a:t></a:r></a:p>
+            """
+            new_xml = """
+              <a:p><a:r><a:t>Scale: 108 H2O max</a:t></a:r></a:p>
+              <a:p>
+                <a:ruby>
+                  <a:rubyBase><a:r><a:t>東京</a:t></a:r></a:rubyBase>
+                  <a:rt><a:r><a:t>とうきょう</a:t></a:r></a:rt>
+                </a:ruby>
+              </a:p>
+              <a:p><a:r><a:rPr strike="sngStrike"/><a:t>$1.2M</a:t></a:r></a:p>
+            """
+            _make_deck(p_old, old_xml)
+            _make_deck(p_new, new_xml)
+
+            pres_old = parse_pptx(p_old)
+            pres_new = parse_pptx(p_new)
+            old_text = "\n".join(pres_old.slides[0].all_paragraphs)
+            new_text = "\n".join(pres_new.slides[0].all_paragraphs)
+            self.assertIn("10⁸", old_text)
+            self.assertIn("H₂O", old_text)
+            self.assertIn("^{max}", old_text)
+            self.assertIn("東京(とうきょう)", old_text)
+            self.assertIn("~~$1.2M~~", new_text)
+
+            # 10^8 vs 108 and $1.2M vs ~~$1.2M~~ MUST produce a real diff!
+            res = diff_presentations(pres_old, pres_new)
+            self.assertEqual(res.summary.modified, 1)
+
 
 if __name__ == "__main__":
     unittest.main()

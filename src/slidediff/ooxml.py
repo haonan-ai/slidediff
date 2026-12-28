@@ -286,6 +286,64 @@ def _extract_omml_text(elem: ET.Element) -> str:
     return "".join(_extract_omml_text(c) for c in _iter_children_resolved(elem))
 
 
+_SUPERSCRIPT_MAP = str.maketrans("0123456789+-=()", "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾")
+_SUBSCRIPT_MAP = str.maketrans("0123456789+-=()", "₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎")
+_SUPERSCRIPT_CHARS = frozenset("0123456789+-=()")
+_SUBSCRIPT_CHARS = frozenset("0123456789+-=()")
+
+
+def _format_run_text(text: str, rpr: ET.Element | None) -> str:
+    """Preserve semantically significant DrawingML run formatting (`baseline` sup/sub and `strike`)."""
+    if not text or not text.strip() or rpr is None:
+        return text
+
+    out = text
+    baseline_raw = _attr_local(rpr, "baseline", "")
+    if baseline_raw:
+        try:
+            # Handle numeric thousandths of a percent (`30000`, `-25000`) and percentage form (`30%`)
+            cleaned = baseline_raw.strip()
+            baseline = float(cleaned[:-1]) * 1000.0 if cleaned.endswith("%") else float(cleaned)
+        except ValueError:
+            baseline = 0.0
+        if baseline >= 10000.0:
+            if all(ch in _SUPERSCRIPT_CHARS for ch in out):
+                out = out.translate(_SUPERSCRIPT_MAP)
+            else:
+                out = f"^{{{out}}}"
+        elif baseline <= -10000.0:
+            if all(ch in _SUBSCRIPT_CHARS for ch in out):
+                out = out.translate(_SUBSCRIPT_MAP)
+            else:
+                out = f"_{{{out}}}"
+
+    strike = _attr_local(rpr, "strike", "").lower()
+    if strike in ("sngstrike", "dblstrike"):
+        out = f"~~{out}~~"
+    return out
+
+
+def _extract_ruby_text(ruby_elem: ET.Element) -> str:
+    """Extract East Asian phonetic annotations (`<a:ruby>` -> `base(reading)`)."""
+    base_parts: list[str] = []
+    rt_parts: list[str] = []
+    base_el = _find_first(ruby_elem, "rubyBase")
+    if base_el is not None:
+        for t in _iter_descendants_resolved(base_el, "t"):
+            if t.text:
+                base_parts.append(t.text)
+    rt_el = _find_first(ruby_elem, "rt")
+    if rt_el is not None:
+        for t in _iter_descendants_resolved(rt_el, "t"):
+            if t.text:
+                rt_parts.append(t.text)
+    base_txt = "".join(base_parts)
+    rt_txt = "".join(rt_parts)
+    if base_txt and rt_txt:
+        return f"{base_txt}({rt_txt})"
+    return base_txt or rt_txt
+
+
 def _extract_paragraphs(
     tx_body: ET.Element,
     rels: dict[str, tuple[str, str, str]],
@@ -306,7 +364,7 @@ def _extract_paragraphs(
                 except ValueError:
                     level = 0
             elif lname in ("r", "fld"):
-                # Inspect run properties for hyperlinks
+                # Inspect run properties for hyperlinks, superscript/subscript, and strikethrough
                 rpr = _find_first(pchild, "rPr")
                 if rpr is not None:
                     hlink = _find_first(rpr, "hlinkClick")
@@ -316,9 +374,19 @@ def _extract_paragraphs(
                             _, target, _ = rels[rid]
                             if target and target not in links:
                                 links.append(target)
-                t_elem = _find_first(pchild, "t")
-                if t_elem is not None and t_elem.text:
-                    parts.append(t_elem.text)
+                ruby_el = _find_first(pchild, "ruby")
+                if ruby_el is not None:
+                    ruby_txt = _extract_ruby_text(ruby_el)
+                    if ruby_txt:
+                        parts.append(_format_run_text(ruby_txt, rpr))
+                else:
+                    t_elem = _find_first(pchild, "t")
+                    if t_elem is not None and t_elem.text:
+                        parts.append(_format_run_text(t_elem.text, rpr))
+            elif lname == "ruby":
+                ruby_txt = _extract_ruby_text(pchild)
+                if ruby_txt:
+                    parts.append(ruby_txt)
             elif lname in ("m", "oMathPara", "oMath"):
                 math_txt = _extract_omml_text(pchild).strip()
                 if math_txt:

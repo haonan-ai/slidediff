@@ -2,6 +2,13 @@
 
 All notable changes to `slidediff` are documented in this file.
 
+## [0.3.0] - 2026-12-28
+
+### Added
+- **Semantic superscript & subscript preservation (`<a:rPr baseline="...">`)**: Renders numeric/sign exponents and chemical subscripts as unambiguous Unicode (`10⁸`, `H₂O`, `x⁻¹`) and general runs as `^{...}` / `_{...}` so scientific edits like `10⁸` vs `108` or `H₂O` vs `H2O` are never silently flattened into false-zero diffs.
+- **East Asian phonetic ruby annotation support (`<a:ruby>` / `<a:rubyBase>` + `<a:rt>`)**: Extracts furigana/pinyin annotations as `base(reading)` instead of silently dropping annotated CJK text.
+- **Review strikethrough diff detection (`<a:rPr strike="sngStrike"|"dblStrike">`)**: Wraps struck-through runs in `~~...~~` so reviewer strike-out edits on prices, dates, or KPIs surface cleanly in semantic diffs.
+
 ## [0.2.0] - 2026-12-27
 
 ### Added
